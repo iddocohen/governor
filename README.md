@@ -25,6 +25,9 @@ python -m governor.run --task tasks/SELF-GOVERN.md \
   --head-sha $(git rev-parse HEAD)
 ```
 Optional: specify repo root if not `.` with `--repo-root <path>`.
+- You may pass branch or ref names directly (Governor uses `git diff`): e.g.
+  `python -m governor.run --task tasks/SELF-GOVERN.md --base-sha origin/main --head-sha feature/my-branch`.
+  Make sure the refs are fetched locally (`git fetch origin main feature/my-branch`).
 
 ### Make helper
 ```bash
