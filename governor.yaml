@@ -1,0 +1,12 @@
+schema_version: 1
+max_files_changed: 25
+max_lines_changed: 800
+# Gates are run in order
+# Each gate should be a shell command string
+# Defaults can be overridden per task
+
+# By default we run format (black), lint (ruff), and tests (pytest)
+gates:
+  format: "black --check ."
+  lint: "ruff ."
+  tests: "pytest"

@@ -1,0 +1,64 @@
+# Agentic PR Governor (MVP)
+
+A minimal, deterministic validator for GitHub pull requests. The Governor evaluates the PR diff against a policy, runs gated tooling (format, lint, tests), and emits an evidence bundle JSON. It also supports safe variable interpolation so one task's outputs can feed another.
+
+## Features
+- Diff-based policy evaluation using provided base/head SHAs.
+- Allowed/forbidden path checks and max file/line thresholds from `governor.yaml`.
+- Gate runner for black, ruff, pytest (and optional extra gates).
+- Evidence bundle per run: `.governor/evidence/<task>.<run>.json` with commands, results, environment, and rendering events.
+- Output store at `.governor/outputs.json` with schema_version and per-task data.
+- Safe, minimal template renderer with `{{ outputs["TASK-ID"].key | default("x") }}` syntax.
+
+## Install (dev)
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+## Run Governor locally
+Provide base/head SHAs (e.g., from `git merge-base` and `git rev-parse HEAD`).
+```bash
+python -m governor.run --task tasks/SELF-GOVERN.md \
+  --base-sha $(git merge-base origin/main HEAD) \
+  --head-sha $(git rev-parse HEAD)
+```
+Optional: specify repo root if not `.` with `--repo-root <path>`.
+
+### Make helper
+```bash
+make govern BASE=<base_sha> HEAD=<head_sha> TASK=tasks/SELF-GOVERN.md
+```
+
+## CI Self-Governing
+`.github/workflows/governor.yml` runs on every `pull_request` with job `governor`. It checks out with full history, installs pinned tools, and executes:
+```
+python -m governor.run --task tasks/SELF-GOVERN.md --base-sha ${{ github.event.pull_request.base.sha }} --head-sha ${{ github.event.pull_request.head.sha }}
+```
+It uploads `.governor/evidence/*.json` and `.governor/outputs.json` as artifacts. Mark the `governor` job status as a required check.
+
+## Outputs and Variables
+- Output store: `.governor/outputs.json` (generated, not committed).
+- Example entry:
+```json
+{
+  "schema_version": 1,
+  "run_id": "2024-01-01T12:00:00Z",
+  "outputs": {
+    "TASK-001": {"db_url": "postgres://..."}
+  }
+}
+```
+- Referencing in templates: `{{ outputs["TASK-001"].db_url }}`
+- See `docs/variables-and-interpolation.md` for syntax and safety rules.
+
+## Evidence
+Evidence bundles live under `.governor/evidence/` and include:
+- task metadata, policy decisions, gate results
+- commands run with stdout/stderr and exit codes
+- environment (OS, Python, tool versions)
+- template rendering events and referenced variables
+
+## Determinism
+See `docs/determinism-strategy.md` for how diff-based evaluation, pinned tooling, and environment controls keep runs reproducible.
