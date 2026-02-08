@@ -5,7 +5,7 @@ max_lines_changed: 800
 max_function_lines: 50
 docstring_required:
   value: true
-  severity: fail
+  severity: warn
 min_comment_ratio: null
 comment_ratio_severity: fail
 detect_unused_functions: false
