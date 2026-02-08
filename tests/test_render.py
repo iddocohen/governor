@@ -1,6 +1,6 @@
 import pytest
 
-from governor.render import render_template, TemplateError
+from governor.render import TemplateError, render_template
 
 
 def test_basic_substitution():

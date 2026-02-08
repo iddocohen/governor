@@ -3,8 +3,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Any
-
+from typing import Any
 
 OUTPUTS_PATH = os.path.join(".governor", "outputs.json")
 
@@ -18,13 +17,13 @@ class OutputStore:
     path: str = OUTPUTS_PATH
     schema_version: int = 1
     run_id: str | None = None
-    outputs: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    outputs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, path: str = OUTPUTS_PATH) -> "OutputStore":
+    def load(cls, path: str = OUTPUTS_PATH) -> OutputStore:
         if not os.path.exists(path):
             return cls(path=path)
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         return cls(
             path=path,
@@ -36,7 +35,7 @@ class OutputStore:
     def set_run_id(self, run_id: str) -> None:
         self.run_id = run_id
 
-    def update_task_outputs(self, task_id: str, values: Dict[str, Any]) -> None:
+    def update_task_outputs(self, task_id: str, values: dict[str, Any]) -> None:
         if not values:
             return
         self.outputs[task_id] = values

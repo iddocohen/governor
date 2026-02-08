@@ -2,11 +2,11 @@ import json
 import os
 
 from governor.diff import DiffResult
-from governor.evidence import write_evidence, new_run_id
+from governor.evidence import new_run_id, write_evidence
 from governor.gates import GateResult
+from governor.outputs import OutputStore
 from governor.policy import PolicyResult
 from governor.tasks import Task
-from governor.outputs import OutputStore
 
 
 def test_output_store_roundtrip(tmp_path):
@@ -51,7 +51,7 @@ def test_write_evidence(tmp_path):
         run_id=run_id,
     )
     assert path.endswith(".json")
-    data = json.loads(open(path, "r", encoding="utf-8").read())
+    data = json.loads(open(path, encoding="utf-8").read())
     assert data["schema_version"] == 1
     assert data["task"]["task_id"] == "T-1"
     assert data["environment"]["python"]

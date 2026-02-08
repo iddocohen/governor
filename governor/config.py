@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from typing import Dict, Any
+from typing import Any
 
 import yaml
 
@@ -12,7 +12,7 @@ class Config:
     schema_version: int = 1
     max_files_changed: int = 25
     max_lines_changed: int = 800
-    gates: Dict[str, str] = dataclasses.field(
+    gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
             "lint": "ruff .",
@@ -21,7 +21,7 @@ class Config:
     )
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Config":
+    def from_dict(cls, data: dict[str, Any]) -> Config:
         return cls(
             schema_version=int(data.get("schema_version", 1)),
             max_files_changed=int(data.get("max_files_changed", 25)),
@@ -36,6 +36,6 @@ def load_config(path: str | None = None) -> Config:
         path = "governor.yaml"
     if not os.path.exists(path):
         return Config()
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     return Config.from_dict(data)

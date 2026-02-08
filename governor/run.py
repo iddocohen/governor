@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import sys
-from typing import Any, Dict, List
+from typing import Any
 
 from .config import load_config
 from .diff import compute_diff
@@ -12,8 +12,8 @@ from .evidence import new_run_id, write_evidence
 from .gates import run_gates
 from .outputs import OutputStore
 from .policy import evaluate_policy
-from .render import render_template, TemplateError
-from .tasks import load_task, TaskParseError
+from .render import TemplateError, render_template
+from .tasks import TaskParseError, load_task
 
 
 class GovernorError(RuntimeError):
@@ -27,7 +27,7 @@ def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
         event_path = os.environ.get("GITHUB_EVENT_PATH")
         if event_path and os.path.exists(event_path):
             try:
-                with open(event_path, "r", encoding="utf-8") as f:
+                with open(event_path, encoding="utf-8") as f:
                     payload = json.load(f)
                 pr = payload.get("pull_request") or {}
                 base_sha = base_sha or pr.get("base", {}).get("sha")
@@ -41,19 +41,21 @@ def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
     return base_sha, head_sha
 
 
-def _render_texts(items: List[str], context: Dict[str, Any], events: List[Dict[str, Any]]) -> List[str]:
-    rendered_items: List[str] = []
+def _render_texts(
+    items: list[str], context: dict[str, Any], events: list[dict[str, Any]]
+) -> list[str]:
+    rendered_items: list[str] = []
     for text in items:
         try:
             rendered, event = render_template(text, context)
             events.append({"template": event.template, "variables": event.variables})
             rendered_items.append(rendered)
         except TemplateError as exc:
-            raise GovernorError(str(exc))
+            raise GovernorError(str(exc)) from exc
     return rendered_items
 
 
-def main(argv: List[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Agentic PR Governor")
     parser.add_argument("--task", required=True, help="Path to task markdown file")
     parser.add_argument("--base-sha", help="Base commit SHA")
@@ -71,7 +73,7 @@ def main(argv: List[str] | None = None) -> int:
         config = load_config()
         outputs = OutputStore.load()
         run_id = new_run_id()
-        render_events: List[Dict[str, Any]] = []
+        render_events: list[dict[str, Any]] = []
         context = {"outputs": outputs.outputs}
 
         # Render task body and acceptance criteria to exercise interpolation
@@ -86,13 +88,15 @@ def main(argv: List[str] | None = None) -> int:
         diff = compute_diff(base_sha, head_sha, repo_root=args.repo_root)
         policy = evaluate_policy(task, diff, config)
 
-        gate_results: List[Any] = []
+        gate_results: list[Any] = []
         gates_passed = True
         if policy.passed:
-            gate_results, gates_passed = run_gates(task.required_gates, config.gates, args.repo_root)
+            gate_results, gates_passed = run_gates(
+                task.required_gates, config.gates, args.repo_root
+            )
 
         # Render and record any outputs specified in task front matter before saving
-        rendered_outputs: Dict[str, Any] = {}
+        rendered_outputs: dict[str, Any] = {}
         for key, value in task.outputs.items():
             if isinstance(value, str):
                 rendered_value, event = render_template(value, context)

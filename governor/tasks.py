@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from typing import Any, Dict, List
+from typing import Any
 
 import yaml
 
@@ -12,11 +12,11 @@ class Task:
     task_id: str
     title: str
     risk_level: str
-    allowed_paths: List[str]
-    forbidden_paths: List[str]
-    required_gates: List[str]
-    acceptance_criteria: List[str]
-    outputs: Dict[str, Any]
+    allowed_paths: list[str]
+    forbidden_paths: list[str]
+    required_gates: list[str]
+    acceptance_criteria: list[str]
+    outputs: dict[str, Any]
     body: str
 
 
@@ -24,7 +24,7 @@ class TaskParseError(RuntimeError):
     pass
 
 
-def _split_front_matter(text: str) -> tuple[Dict[str, Any], str]:
+def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
     if not text.startswith("---\n"):
         raise TaskParseError("Task file must start with YAML front matter delimited by '---'.")
     parts = text.split("\n---\n", 1)
@@ -38,7 +38,7 @@ def _split_front_matter(text: str) -> tuple[Dict[str, Any], str]:
 def load_task(path: str) -> Task:
     if not os.path.exists(path):
         raise TaskParseError(f"Task file not found: {path}")
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         text = f.read()
     meta, body = _split_front_matter(text)
     required_fields = [

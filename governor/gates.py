@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import dataclasses
 import subprocess
-from typing import Dict, List, Tuple
 
 
 @dataclasses.dataclass
@@ -22,8 +21,10 @@ class GateConfigError(RuntimeError):
     pass
 
 
-def run_gates(required: List[str], config_gates: Dict[str, str], repo_root: str = ".") -> Tuple[List[GateResult], bool]:
-    results: List[GateResult] = []
+def run_gates(
+    required: list[str], config_gates: dict[str, str], repo_root: str = "."
+) -> tuple[list[GateResult], bool]:
+    results: list[GateResult] = []
     overall_passed = True
     for gate in required:
         if gate not in config_gates:

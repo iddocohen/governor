@@ -1,7 +1,8 @@
 import textwrap
+
 import pytest
 
-from governor.tasks import load_task, TaskParseError
+from governor.tasks import TaskParseError, load_task
 
 
 def test_loads_front_matter(tmp_path):

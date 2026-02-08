@@ -4,20 +4,19 @@ import json
 import os
 import platform
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib import metadata
-from typing import List, Dict, Any
+from typing import Any
 
 from .diff import DiffResult
 from .gates import GateResult
 from .policy import PolicyResult
 from .tasks import Task
 
-
 EVIDENCE_DIR = os.path.join(".governor", "evidence")
 
 
-def _env_info() -> Dict[str, Any]:
+def _env_info() -> dict[str, Any]:
     packages = {}
     for pkg in ["black", "ruff", "pytest", "PyYAML"]:
         try:
@@ -36,15 +35,15 @@ def _ensure_dir(path: str) -> None:
 
 
 def new_run_id() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def write_evidence(
     task: Task,
     diff: DiffResult,
     policy: PolicyResult,
-    gates: List[GateResult],
-    render_events: List[Dict[str, Any]],
+    gates: list[GateResult],
+    render_events: list[dict[str, Any]],
     outputs_path: str,
     run_id: str,
 ) -> str:
@@ -72,7 +71,7 @@ def write_evidence(
     return path
 
 
-def gate_to_dict(g: GateResult) -> Dict[str, Any]:
+def gate_to_dict(g: GateResult) -> dict[str, Any]:
     return {
         "name": g.name,
         "command": g.command,
@@ -83,7 +82,7 @@ def gate_to_dict(g: GateResult) -> Dict[str, Any]:
     }
 
 
-def dataclass_to_dict(task: Task) -> Dict[str, Any]:
+def dataclass_to_dict(task: Task) -> dict[str, Any]:
     return {
         "task_id": task.task_id,
         "title": task.title,

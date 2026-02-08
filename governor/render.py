@@ -4,7 +4,7 @@ import ast
 import dataclasses
 import json
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 
 class TemplateError(RuntimeError):
@@ -14,7 +14,7 @@ class TemplateError(RuntimeError):
 @dataclasses.dataclass
 class RenderEvent:
     template: str
-    variables: List[str]
+    variables: list[str]
 
 
 PLACEHOLDER = re.compile(r"{{\s*(.*?)\s*}}")
@@ -25,13 +25,13 @@ def _validate_template(template: str) -> None:
         raise TemplateError("Block tags are not supported")
 
 
-def _extract_path(expr: str) -> Tuple[List[str], str]:
+def _extract_path(expr: str) -> tuple[list[str], str]:
     try:
         node = ast.parse(expr, mode="eval").body
     except SyntaxError as exc:
         raise TemplateError(f"Invalid expression: {expr}") from exc
 
-    def walk(n: ast.AST) -> List[str]:
+    def walk(n: ast.AST) -> list[str]:
         if isinstance(n, ast.Name):
             if n.id != "outputs":
                 raise TemplateError("Only 'outputs' root is allowed")
@@ -54,7 +54,9 @@ def _extract_path(expr: str) -> Tuple[List[str], str]:
     return path, expr.strip()
 
 
-def _apply_filters(value: Any, filters: List[Tuple[str, List[Any]]], missing: bool) -> Tuple[Any, bool]:
+def _apply_filters(
+    value: Any, filters: list[tuple[str, list[Any]]], missing: bool
+) -> tuple[Any, bool]:
     for name, args in filters:
         if name == "default":
             if not args:
@@ -80,8 +82,8 @@ def _apply_filters(value: Any, filters: List[Tuple[str, List[Any]]], missing: bo
     return value, missing
 
 
-def _parse_filters(parts: List[str]) -> List[Tuple[str, List[Any]]]:
-    filters: List[Tuple[str, List[Any]]] = []
+def _parse_filters(parts: list[str]) -> list[tuple[str, list[Any]]]:
+    filters: list[tuple[str, list[Any]]] = []
     for segment in parts:
         if not segment:
             continue
@@ -102,7 +104,7 @@ def _parse_filters(parts: List[str]) -> List[Tuple[str, List[Any]]]:
     return filters
 
 
-def _resolve(context: Dict[str, Any], path: List[str]) -> Tuple[Any, bool]:
+def _resolve(context: dict[str, Any], path: list[str]) -> tuple[Any, bool]:
     value: Any = context.get("outputs", {})
     missing = False
     for key in path:
@@ -115,9 +117,9 @@ def _resolve(context: Dict[str, Any], path: List[str]) -> Tuple[Any, bool]:
     return value, missing
 
 
-def render_template(template: str, context: Dict[str, Any]) -> Tuple[str, RenderEvent]:
+def render_template(template: str, context: dict[str, Any]) -> tuple[str, RenderEvent]:
     _validate_template(template)
-    variables: List[str] = []
+    variables: list[str] = []
 
     def replacer(match: re.Match[str]) -> str:
         expression = match.group(1)

@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import dataclasses
 import subprocess
-from typing import List
 
 
 @dataclasses.dataclass
 class DiffResult:
-    changed_files: List[str]
+    changed_files: list[str]
     total_added: int
     total_removed: int
 
@@ -21,10 +20,9 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResu
     cmd = ["git", "diff", "--numstat", base_sha, head_sha]
     proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"git diff failed (exit {proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
-        )
-    changed_files: List[str] = []
+        message = proc.stderr.strip() or proc.stdout.strip()
+        raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")
+    changed_files: list[str] = []
     total_added = 0
     total_removed = 0
     for line in proc.stdout.strip().splitlines():
@@ -37,4 +35,6 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResu
         total_added += added
         total_removed += removed
         changed_files.append(path)
-    return DiffResult(changed_files=changed_files, total_added=total_added, total_removed=total_removed)
+    return DiffResult(
+        changed_files=changed_files, total_added=total_added, total_removed=total_removed
+    )
