@@ -61,6 +61,15 @@ python -m governor.run --task tasks/SELF-GOVERN.md --base-sha ${{ github.event.p
 ```
 It uploads `.governor/evidence/*.json` and `.governor/outputs.json` as artifacts. Mark the `governor` job status as a required check.
 
+### Task autodiscovery (PR labels)
+- Apply a label `govern:TASK-123` to the pull request. The workflow will pick the lexicographically smallest matching label if multiple are present and run `tasks/TASK-123.md`.
+- If no govern label is present, the workflow falls back to `tasks/SELF-GOVERN.md` (existing behaviour preserved).
+
+### Slash command triggering (PR comments)
+- Comment on the PR: `/govern TASK-123` (also accepts `/govern tasks/TASK-123.md`).
+- Only comments on pull requests are honored. The workflow fetches the PR’s base/head SHAs and runs Governor for that task.
+- Task ids must resolve to `tasks/<ID>.md`; otherwise the run fails with a clear message.
+
 ## Outputs and Variables
 - Output store: `.governor/outputs.json` (generated, not committed).
 - Example entry:

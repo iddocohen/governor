@@ -1,0 +1,70 @@
+name: governor-comment
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  governor-comment:
+    if: ${{ github.event.issue.pull_request }}
+    runs-on: ubuntu-22.04
+    env:
+      PYTHONHASHSEED: 0
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check commenter permission
+        run: |
+          allowed="OWNER,COLLABORATOR,MEMBER"
+          auth="${{ github.event.comment.author_association }}"
+          if echo "$allowed" | tr ',' '\n' | grep -qx "$auth"; then
+            echo "author permitted: $auth"
+          else
+            echo "Commenter not permitted (got $auth); skipping run."; exit 0; fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.7'
+
+      - name: Install tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Select task from comment
+        id: task
+        run: |
+          TASK_PATH=$(python -m governor.autodiscover \
+            --mode comment \
+            --event-path "$GITHUB_EVENT_PATH" \
+            --tasks-dir tasks)
+          echo "task_path=$TASK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch PR SHAs
+        id: shas
+        run: |
+          read HEAD_SHA BASE_SHA <<<"$(gh pr view ${{ github.event.issue.number }} --json headRefOid,baseRefOid -q '"'"'"'"'"'"'"'"'"'"'"'"'"'"'"'"'.headRefOid + "'"'"' "'"'"' + .baseRefOid"'"'"'"'"'"'"'"'"'"'"'"'"'"'"'"')"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Run Governor
+        run: |
+          python -m governor.run \
+            --task "${{ steps.task.outputs.task_path }}" \
+            --base-sha "${{ steps.shas.outputs.base_sha }}" \
+            --head-sha "${{ steps.shas.outputs.head_sha }}"
+
+      - name: Upload evidence and outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: governor-evidence-comment
+          path: |
+            .governor/evidence/*.json
+            .governor/outputs.json
