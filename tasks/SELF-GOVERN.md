@@ -3,7 +3,7 @@ task_id: SELF-GOVERN
 title: Self-Govern the Governor repository
 risk_level: medium
 allowed_paths:
-  - governor/
+  - lib/
   - tests/
   - tasks/
   - docs/

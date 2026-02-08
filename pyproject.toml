@@ -16,6 +16,12 @@ dependencies = [
 [project.scripts]
 governor = "governor.run:main"
 
+[tool.setuptools]
+package-dir = {"" = "lib"}
+
+[tool.setuptools.packages.find]
+where = ["lib"]
+
 [tool.black]
 line-length = 100
 target-version = ["py311"]

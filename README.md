@@ -42,6 +42,10 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - `gates`: command strings for format/lint/tests (order matters).
 - Optional gates: add `optional_gates` in task front matter; failures become warnings only.
 
+## Layout
+- Library code lives in `lib/governor/`.
+- Tasks live in `tasks/`; docs under `docs/`; evidence and outputs under `.governor/` (ignored).
+
 ### Make helper
 ```bash
 make govern BASE=<base_sha> HEAD=<head_sha> TASK=tasks/SELF-GOVERN.md
