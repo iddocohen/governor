@@ -17,6 +17,10 @@ class Config:
     docstring_severity: str = "warn"
     min_comment_ratio: float | None = None
     comment_ratio_severity: str = "warn"
+    detect_unused_functions: bool = False
+    unused_function_severity: str = "warn"
+    detect_unused_files: bool = False
+    unused_file_severity: str = "warn"
     gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
@@ -40,6 +44,10 @@ class Config:
                 float(data["min_comment_ratio"]) if data.get("min_comment_ratio") else None
             ),
             comment_ratio_severity=str(data.get("comment_ratio_severity", "warn")),
+            detect_unused_functions=bool(data.get("detect_unused_functions", False)),
+            unused_function_severity=str(data.get("unused_function_severity", "warn")),
+            detect_unused_files=bool(data.get("detect_unused_files", False)),
+            unused_file_severity=str(data.get("unused_file_severity", "warn")),
             gates=dict(data.get("gates", {})) or cls().gates,
         )
 

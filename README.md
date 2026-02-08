@@ -7,6 +7,7 @@ A minimal, deterministic validator for GitHub pull requests. The Governor evalua
 - Allowed/forbidden path checks and max file/line thresholds from `governor.yaml`.
 - Optional max-function-length enforcement (AST-based, scoped to changed lines only).
 - Docstring required and comment-ratio checks (configurable severity: fail or warn).
+- Optional unused detection: functions and files can be flagged with warn/fail severity.
 - Gate runner for black, ruff, pytest (and optional extra gates).
 - Evidence bundle per run: `.governor/evidence/<task>.<run>.json` with commands, results, environment, and rendering events.
 - Output store at `.governor/outputs.json` with schema_version and per-task data.
@@ -36,6 +37,8 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - `max_function_lines`: optional limit for Python functions (lines = `end_lineno - lineno + 1`). Only functions touched in the diff are checked. Defaults to `50` for this repo; set to `null` to disable.
 - `docstring_required`: require docstrings on functions (severity via `docstring_severity`: `fail` or `warn`).
 - `min_comment_ratio`: optional minimum comment-to-code ratio per changed file (severity via `comment_ratio_severity`).
+- `detect_unused_functions` / `unused_function_severity`: flag functions defined but never referenced in repo (heuristic).
+- `detect_unused_files` / `unused_file_severity`: flag changed Python files whose stem is unused elsewhere (heuristic).
 - `gates`: command strings for format/lint/tests (order matters).
 - Optional gates: add `optional_gates` in task front matter; failures become warnings only.
 

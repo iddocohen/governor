@@ -61,6 +61,8 @@ def evaluate_policy(
 
     _append_docstring_checks(task, diff, config, repo_root, reasons, warnings)
     _append_comment_ratio(task, diff, config, repo_root, reasons, warnings)
+    _append_unused_functions(diff, config, repo_root, reasons, warnings)
+    _append_unused_files(diff, config, repo_root, reasons, warnings)
 
     return PolicyResult(passed=len(reasons) == 0, reasons=reasons, warnings=warnings)
 
@@ -173,7 +175,89 @@ def _append_comment_ratio(
             continue
         ratio = comment_lines / max(1, code_lines)
         if ratio < config.min_comment_ratio:
-            findings.append(
-                f"Low comment ratio ({ratio:.2f} < {config.min_comment_ratio}): {path}"
-            )
+            findings.append(f"Low comment ratio ({ratio:.2f} < {config.min_comment_ratio}): {path}")
     _append_with_severity(findings, errors, warnings, config.comment_ratio_severity)
+
+
+def _append_unused_functions(
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    if not config.detect_unused_functions:
+        return
+    findings: list[str] = []
+    for path in diff.changed_files:
+        if not path.endswith(".py"):
+            continue
+        file_path = os.path.join(repo_root, path)
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                source = f.read()
+            tree = ast.parse(source, filename=path)
+        except (FileNotFoundError, SyntaxError):
+            continue
+        func_names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
+        for name in func_names:
+            if _is_unused_symbol(name, file_path, repo_root):
+                findings.append(f"Unused function: {path}::{name}")
+    _append_with_severity(findings, errors, warnings, config.unused_function_severity)
+
+
+def _append_unused_files(
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    if not config.detect_unused_files:
+        return
+    findings: list[str] = []
+    for path in diff.changed_files:
+        if not path.endswith(".py") or path.endswith("__init__.py"):
+            continue
+        file_path = os.path.join(repo_root, path)
+        base = os.path.splitext(os.path.basename(path))[0]
+        if _is_file_unused(base, file_path, repo_root):
+            findings.append(f"Possibly unused file: {path}")
+    _append_with_severity(findings, errors, warnings, config.unused_file_severity)
+
+
+def _is_unused_symbol(name: str, file_path: str, repo_root: str) -> bool:
+    # Count occurrences of the symbol name across repo; if only defined once, treat as unused.
+    count = 0
+    for root, _dirs, files in os.walk(repo_root):
+        for fname in files:
+            if not fname.endswith(".py"):
+                continue
+            fpath = os.path.join(root, fname)
+            try:
+                with open(fpath, encoding="utf-8") as f:
+                    text = f.read()
+            except FileNotFoundError:
+                continue
+            count += text.count(name)
+            if count > 1:
+                return False
+    return True
+
+
+def _is_file_unused(stem: str, file_path: str, repo_root: str) -> bool:
+    count = 0
+    for root, _dirs, files in os.walk(repo_root):
+        for fname in files:
+            if not fname.endswith(".py"):
+                continue
+            fpath = os.path.join(root, fname)
+            try:
+                with open(fpath, encoding="utf-8") as f:
+                    text = f.read()
+            except FileNotFoundError:
+                continue
+            count += text.count(stem)
+            if count > 1:
+                return False
+    return True
