@@ -68,46 +68,75 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    try:
-        task = load_task(args.task)
-        config = load_config()
-        outputs = OutputStore.load()
-        run_id = new_run_id()
-        render_events: list[dict[str, Any]] = []
-        context = {"outputs": outputs.outputs}
+    return run_governor(
+        task_path=args.task,
+        base_sha=args.base_sha,
+        head_sha=args.head_sha,
+        repo_root=args.repo_root,
+        render_only=args.render_only,
+    )
 
-        # Render task body and acceptance criteria to exercise interpolation
+
+def _render_outputs(task, context, render_events) -> dict[str, Any]:
+    rendered_outputs: dict[str, Any] = {}
+    for key, value in task.outputs.items():
+        if isinstance(value, str):
+            rendered_value, event = render_template(value, context)
+            render_events.append({"template": event.template, "variables": event.variables})
+            rendered_outputs[key] = rendered_value
+        else:
+            rendered_outputs[key] = value
+    return rendered_outputs
+
+
+def _prepare_run(task_path: str):
+    task = load_task(task_path)
+    config = load_config()
+    outputs = OutputStore.load()
+    run_id = new_run_id()
+    render_events: list[dict[str, Any]] = []
+    context = {"outputs": outputs.outputs}
+    return task, config, outputs, run_id, render_events, context
+
+
+def _maybe_run_gates(policy, task, config, repo_root):
+    if not policy.passed:
+        return [], True
+    return run_gates(task.required_gates, config.gates, repo_root)
+
+
+def _persist_outputs(
+    outputs: OutputStore, run_id: str, task_id: str, values: dict[str, Any]
+) -> None:
+    outputs.set_run_id(run_id)
+    outputs.update_task_outputs(task_id, values)
+    outputs.save()
+
+
+def run_governor(
+    task_path: str,
+    base_sha: str | None,
+    head_sha: str | None,
+    repo_root: str,
+    render_only: bool,
+) -> int:
+    try:
+        task, config, outputs, run_id, render_events, context = _prepare_run(task_path)
+
         _render_texts([task.body], context, render_events)
         _render_texts(task.acceptance_criteria, context, render_events)
 
-        if args.render_only:
+        if render_only:
             return 0
 
-        base_sha, head_sha = _resolve_shas(args.base_sha, args.head_sha)
+        base_sha, head_sha = _resolve_shas(base_sha, head_sha)
 
-        diff = compute_diff(base_sha, head_sha, repo_root=args.repo_root)
-        policy = evaluate_policy(task, diff, config, repo_root=args.repo_root)
+        diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
+        policy = evaluate_policy(task, diff, config, repo_root=repo_root)
+        gate_results, gates_passed = _maybe_run_gates(policy, task, config, repo_root)
 
-        gate_results: list[Any] = []
-        gates_passed = True
-        if policy.passed:
-            gate_results, gates_passed = run_gates(
-                task.required_gates, config.gates, args.repo_root
-            )
-
-        # Render and record any outputs specified in task front matter before saving
-        rendered_outputs: dict[str, Any] = {}
-        for key, value in task.outputs.items():
-            if isinstance(value, str):
-                rendered_value, event = render_template(value, context)
-                render_events.append({"template": event.template, "variables": event.variables})
-                rendered_outputs[key] = rendered_value
-            else:
-                rendered_outputs[key] = value
-
-        outputs.set_run_id(run_id)
-        outputs.update_task_outputs(task.task_id, rendered_outputs)
-        outputs.save()
+        rendered_outputs = _render_outputs(task, context, render_events)
+        _persist_outputs(outputs, run_id, task.task_id, rendered_outputs)
 
         evidence_path = write_evidence(
             task=task,

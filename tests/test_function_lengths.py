@@ -14,7 +14,7 @@ def _git(cmd: str, cwd: Path) -> str:
     return result.stdout.strip()
 
 
-def test_function_length_policy(tmp_path):
+def _make_repo_with_long_func(tmp_path: Path) -> tuple[Path, str, str]:
     repo = tmp_path
     _git("git init", repo)
     _git("git config user.email test@example.com", repo)
@@ -48,9 +48,12 @@ def long_func():
     _git("git add mod.py", repo)
     _git("git commit -m 'add long'", repo)
     head = _git("git rev-parse HEAD", repo)
+    return repo, base, head
 
+
+def test_function_length_policy(tmp_path):
+    repo, base, head = _make_repo_with_long_func(tmp_path)
     diff = compute_diff(base, head, repo_root=str(repo))
-
     task = Task(
         task_id="T",
         title="",
