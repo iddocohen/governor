@@ -15,6 +15,7 @@ class Task:
     allowed_paths: list[str]
     forbidden_paths: list[str]
     required_gates: list[str]
+    optional_gates: list[str]
     acceptance_criteria: list[str]
     outputs: dict[str, Any]
     max_function_lines: int | None
@@ -63,6 +64,7 @@ def load_task(path: str) -> Task:
         allowed_paths=list(meta.get("allowed_paths") or []),
         forbidden_paths=list(meta.get("forbidden_paths") or []),
         required_gates=list(meta.get("required_gates") or []),
+        optional_gates=list(meta.get("optional_gates") or []),
         acceptance_criteria=list(meta.get("acceptance_criteria") or []),
         outputs=dict(meta.get("outputs") or {}),
         max_function_lines=(

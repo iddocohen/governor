@@ -32,6 +32,7 @@ def test_write_evidence(tmp_path):
         allowed_paths=[],
         forbidden_paths=[],
         required_gates=[],
+        optional_gates=[],
         acceptance_criteria=[],
         outputs={},
         max_function_lines=None,
@@ -40,7 +41,7 @@ def test_write_evidence(tmp_path):
     diff = DiffResult(
         changed_files=["f.py"], total_added=1, total_removed=0, changed_lines={"f.py": {1}}
     )
-    policy = PolicyResult(passed=True, reasons=[])
+    policy = PolicyResult(passed=True, reasons=[], warnings=[])
     gates = [GateResult("tests", "pytest", 0, "ok", "")]
     run_id = new_run_id()
 

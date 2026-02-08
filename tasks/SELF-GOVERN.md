@@ -19,6 +19,7 @@ required_gates:
   - format
   - lint
   - tests
+optional_gates: []
 acceptance_criteria:
   - Governor runs in CI and produces evidence
   - New logic has tests

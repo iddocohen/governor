@@ -13,9 +13,10 @@ from .tasks import Task
 class PolicyResult:
     passed: bool
     reasons: list[str]
+    warnings: list[str]
 
     def to_dict(self) -> dict:
-        return {"passed": self.passed, "reasons": self.reasons}
+        return {"passed": self.passed, "reasons": self.reasons, "warnings": self.warnings}
 
 
 def _within_allowed(path: str, allowed_prefixes: list[str]) -> bool:
@@ -32,6 +33,7 @@ def evaluate_policy(
     task: Task, diff: DiffResult, config: Config, repo_root: str = "."
 ) -> PolicyResult:
     reasons: list[str] = []
+    warnings: list[str] = []
     effective_max_fn = (
         task.max_function_lines
         if task.max_function_lines is not None
@@ -53,9 +55,14 @@ def evaluate_policy(
         reasons.append(f"Too many lines changed: {diff.total_lines} > {config.max_lines_changed}")
 
     if effective_max_fn is not None:
-        reasons.extend(_check_function_lengths(diff, effective_max_fn, repo_root))
+        _append_with_severity(
+            _check_function_lengths(diff, effective_max_fn, repo_root), reasons, warnings
+        )
 
-    return PolicyResult(passed=len(reasons) == 0, reasons=reasons)
+    _append_docstring_checks(task, diff, config, repo_root, reasons, warnings)
+    _append_comment_ratio(task, diff, config, repo_root, reasons, warnings)
+
+    return PolicyResult(passed=len(reasons) == 0, reasons=reasons, warnings=warnings)
 
 
 def _check_function_lengths(diff: DiffResult, max_lines: int, repo_root: str) -> list[str]:
@@ -86,3 +93,87 @@ def _check_function_lengths(diff: DiffResult, max_lines: int, repo_root: str) ->
                     f"lines {node.lineno}-{node.end_lineno}"
                 )
     return reasons
+
+
+def _append_with_severity(
+    findings: list[str], errors: list[str], warnings: list[str], severity: str | None = "fail"
+) -> None:
+    if not findings:
+        return
+    if severity == "warn":
+        warnings.extend(findings)
+    else:
+        errors.extend(findings)
+
+
+def _append_docstring_checks(
+    task: Task,
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    if not config.docstring_required:
+        return
+    findings: list[str] = []
+    for path in diff.changed_files:
+        if not path.endswith(".py"):
+            continue
+        file_path = os.path.join(repo_root, path)
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                source = f.read()
+            tree = ast.parse(source, filename=path)
+        except (FileNotFoundError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not ast.get_docstring(
+                node, clean=False
+            ):
+                func_name = getattr(node, "name", "<anonymous>")
+                findings.append(f"Missing docstring: {path}::{func_name}")
+    _append_with_severity(findings, errors, warnings, config.docstring_severity)
+
+
+def _append_comment_ratio(
+    task: Task,
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    if config.min_comment_ratio is None:
+        return
+    findings: list[str] = []
+    for path in diff.changed_files:
+        if not path.endswith(".py"):
+            continue
+        file_path = os.path.join(repo_root, path)
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                source = f.read()
+        except FileNotFoundError:
+            continue
+        comment_lines = 0
+        code_lines = 0
+        try:
+            import tokenize
+            from io import StringIO
+
+            for tok in tokenize.generate_tokens(StringIO(source).readline):
+                if tok.type == tokenize.COMMENT:
+                    comment_lines += 1
+                elif tok.type == tokenize.NL or tok.type == tokenize.NEWLINE:
+                    continue
+                elif tok.type != tokenize.INDENT and tok.type != tokenize.DEDENT:
+                    code_lines += 1
+        except tokenize.TokenError:
+            continue
+        ratio = comment_lines / max(1, code_lines)
+        if ratio < config.min_comment_ratio:
+            findings.append(
+                f"Low comment ratio ({ratio:.2f} < {config.min_comment_ratio}): {path}"
+            )
+    _append_with_severity(findings, errors, warnings, config.comment_ratio_severity)

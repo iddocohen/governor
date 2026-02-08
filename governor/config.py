@@ -13,6 +13,10 @@ class Config:
     max_files_changed: int = 25
     max_lines_changed: int = 800
     max_function_lines: int | None = None
+    docstring_required: bool = False
+    docstring_severity: str = "warn"
+    min_comment_ratio: float | None = None
+    comment_ratio_severity: str = "warn"
     gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
@@ -30,6 +34,12 @@ class Config:
             max_function_lines=(
                 int(data["max_function_lines"]) if data.get("max_function_lines") else None
             ),
+            docstring_required=bool(data.get("docstring_required", False)),
+            docstring_severity=str(data.get("docstring_severity", "warn")),
+            min_comment_ratio=(
+                float(data["min_comment_ratio"]) if data.get("min_comment_ratio") else None
+            ),
+            comment_ratio_severity=str(data.get("comment_ratio_severity", "warn")),
             gates=dict(data.get("gates", {})) or cls().gates,
         )
 

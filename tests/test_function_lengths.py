@@ -61,6 +61,7 @@ def test_function_length_policy(tmp_path):
         allowed_paths=["mod.py"],
         forbidden_paths=[],
         required_gates=[],
+        optional_gates=[],
         acceptance_criteria=[],
         outputs={},
         max_function_lines=None,

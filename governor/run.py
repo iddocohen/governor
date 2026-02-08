@@ -99,10 +99,10 @@ def _prepare_run(task_path: str):
     return task, config, outputs, run_id, render_events, context
 
 
-def _maybe_run_gates(policy, task, config, repo_root):
+def _maybe_run_gates(policy, task, config, repo_root, optional_gates=None):
     if not policy.passed:
         return [], True
-    return run_gates(task.required_gates, config.gates, repo_root)
+    return run_gates(task.required_gates, config.gates, repo_root, optional=optional_gates)
 
 
 def _persist_outputs(
@@ -133,7 +133,9 @@ def run_governor(
 
         diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
         policy = evaluate_policy(task, diff, config, repo_root=repo_root)
-        gate_results, gates_passed = _maybe_run_gates(policy, task, config, repo_root)
+        gate_results, gates_passed = _maybe_run_gates(
+            policy, task, config, repo_root, optional_gates=task.optional_gates
+        )
 
         rendered_outputs = _render_outputs(task, context, render_events)
         _persist_outputs(outputs, run_id, task.task_id, rendered_outputs)

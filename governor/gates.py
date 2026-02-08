@@ -11,6 +11,7 @@ class GateResult:
     exit_code: int
     stdout: str
     stderr: str
+    optional: bool = False
 
     @property
     def passed(self) -> bool:
@@ -22,7 +23,10 @@ class GateConfigError(RuntimeError):
 
 
 def run_gates(
-    required: list[str], config_gates: dict[str, str], repo_root: str = "."
+    required: list[str],
+    config_gates: dict[str, str],
+    repo_root: str = ".",
+    optional: list[str] | None = None,
 ) -> tuple[list[GateResult], bool]:
     results: list[GateResult] = []
     overall_passed = True
@@ -48,4 +52,25 @@ def run_gates(
         if proc.returncode != 0:
             overall_passed = False
             break
+    for gate in optional or []:
+        if gate not in config_gates:
+            raise GateConfigError(f"Gate '{gate}' not configured in governor.yaml")
+        cmd = config_gates[gate]
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        results.append(
+            GateResult(
+                name=gate,
+                command=cmd,
+                exit_code=proc.returncode,
+                stdout=proc.stdout,
+                stderr=proc.stderr,
+                optional=True,
+            )
+        )
     return results, overall_passed

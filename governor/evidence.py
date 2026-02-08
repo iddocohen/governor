@@ -79,6 +79,7 @@ def gate_to_dict(g: GateResult) -> dict[str, Any]:
         "stdout": g.stdout,
         "stderr": g.stderr,
         "passed": g.passed,
+        "optional": g.optional,
     }
 
 

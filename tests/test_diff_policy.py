@@ -42,6 +42,7 @@ def test_diff_and_policy(tmp_path):
         allowed_paths=["README.md"],
         forbidden_paths=[],
         required_gates=[],
+        optional_gates=[],
         acceptance_criteria=[],
         outputs={},
         max_function_lines=None,
