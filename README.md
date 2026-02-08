@@ -5,6 +5,7 @@ A minimal, deterministic validator for GitHub pull requests. The Governor evalua
 ## Features
 - Diff-based policy evaluation using provided base/head SHAs.
 - Allowed/forbidden path checks and max file/line thresholds from `governor.yaml`.
+- Optional max-function-length enforcement (AST-based, scoped to changed lines only).
 - Gate runner for black, ruff, pytest (and optional extra gates).
 - Evidence bundle per run: `.governor/evidence/<task>.<run>.json` with commands, results, environment, and rendering events.
 - Output store at `.governor/outputs.json` with schema_version and per-task data.
@@ -28,6 +29,11 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - You may pass branch or ref names directly (Governor uses `git diff`): e.g.
   `python -m governor.run --task tasks/SELF-GOVERN.md --base-sha origin/main --head-sha feature/my-branch`.
   Make sure the refs are fetched locally (`git fetch origin main feature/my-branch`).
+
+## Policy config (governor.yaml)
+- `max_files_changed`, `max_lines_changed`: global caps on diff size.
+- `max_function_lines`: optional limit for Python functions (lines = `end_lineno - lineno + 1`). Only functions touched in the diff are checked. Defaults to `50` for this repo; set to `null` to disable.
+- `gates`: command strings for format/lint/tests (order matters).
 
 ### Make helper
 ```bash

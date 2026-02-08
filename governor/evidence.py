@@ -92,4 +92,5 @@ def dataclass_to_dict(task: Task) -> dict[str, Any]:
         "required_gates": task.required_gates,
         "acceptance_criteria": task.acceptance_criteria,
         "outputs": task.outputs,
+        "max_function_lines": task.max_function_lines,
     }

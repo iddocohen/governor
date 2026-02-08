@@ -1,6 +1,8 @@
 schema_version: 1
 max_files_changed: 25
 max_lines_changed: 800
+# Optional function length limit (lines); set to 50 for Governor itself
+max_function_lines: 50
 # Gates are run in order
 # Each gate should be a shell command string
 # Defaults can be overridden per task

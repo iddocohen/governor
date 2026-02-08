@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         base_sha, head_sha = _resolve_shas(args.base_sha, args.head_sha)
 
         diff = compute_diff(base_sha, head_sha, repo_root=args.repo_root)
-        policy = evaluate_policy(task, diff, config)
+        policy = evaluate_policy(task, diff, config, repo_root=args.repo_root)
 
         gate_results: list[Any] = []
         gates_passed = True

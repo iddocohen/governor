@@ -12,6 +12,7 @@ class Config:
     schema_version: int = 1
     max_files_changed: int = 25
     max_lines_changed: int = 800
+    max_function_lines: int | None = None
     gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
@@ -26,6 +27,9 @@ class Config:
             schema_version=int(data.get("schema_version", 1)),
             max_files_changed=int(data.get("max_files_changed", 25)),
             max_lines_changed=int(data.get("max_lines_changed", 800)),
+            max_function_lines=(
+                int(data["max_function_lines"]) if data.get("max_function_lines") else None
+            ),
             gates=dict(data.get("gates", {})) or cls().gates,
         )
 

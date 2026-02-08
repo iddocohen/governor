@@ -17,6 +17,7 @@ class Task:
     required_gates: list[str]
     acceptance_criteria: list[str]
     outputs: dict[str, Any]
+    max_function_lines: int | None
     body: str
 
 
@@ -64,5 +65,8 @@ def load_task(path: str) -> Task:
         required_gates=list(meta.get("required_gates") or []),
         acceptance_criteria=list(meta.get("acceptance_criteria") or []),
         outputs=dict(meta.get("outputs") or {}),
+        max_function_lines=(
+            int(meta["max_function_lines"]) if meta.get("max_function_lines") else None
+        ),
         body=body,
     )

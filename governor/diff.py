@@ -9,6 +9,7 @@ class DiffResult:
     changed_files: list[str]
     total_added: int
     total_removed: int
+    changed_lines: dict[str, set[int]]
 
     @property
     def total_lines(self) -> int:
@@ -36,5 +37,41 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResu
         total_removed += removed
         changed_files.append(path)
     return DiffResult(
-        changed_files=changed_files, total_added=total_added, total_removed=total_removed
+        changed_files=changed_files,
+        total_added=total_added,
+        total_removed=total_removed,
+        changed_lines=_collect_changed_lines(base_sha, head_sha, changed_files, repo_root),
     )
+
+
+def _collect_changed_lines(
+    base_sha: str, head_sha: str, files: list[str], repo_root: str
+) -> dict[str, set[int]]:
+    if not files:
+        return {}
+    cmd = ["git", "diff", "--unified=0", base_sha, head_sha, "--", *files]
+    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
+    if proc.returncode != 0:
+        message = proc.stderr.strip() or proc.stdout.strip()
+        raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")
+    line_map: dict[str, set[int]] = {}
+    current_file = None
+    for line in proc.stdout.splitlines():
+        if line.startswith("+++ b/"):
+            current_file = line[6:].strip()
+            line_map.setdefault(current_file, set())
+        elif line.startswith("@@"):
+            if current_file is None:
+                continue
+            # Example: @@ -1,2 +3,4 @@
+            try:
+                header = line.split("+", 1)[1]
+                head_part = header.split(" ", 1)[0]
+                start_str, _, count_str = head_part.partition(",")
+                start = int(start_str.lstrip("+"))
+                count = int(count_str) if count_str else 1
+                for i in range(start, start + count):
+                    line_map[current_file].add(i)
+            except Exception:
+                continue
+    return line_map

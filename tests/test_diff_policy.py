@@ -33,6 +33,7 @@ def test_diff_and_policy(tmp_path):
     diff = compute_diff(base_sha, head_sha, repo_root=str(repo))
     assert diff.changed_files == ["README.md"]
     assert diff.total_lines == 3
+    assert diff.changed_lines["README.md"]  # non-empty
 
     task = Task(
         task_id="T",
@@ -43,13 +44,14 @@ def test_diff_and_policy(tmp_path):
         required_gates=[],
         acceptance_criteria=[],
         outputs={},
+        max_function_lines=None,
         body="",
     )
     config = Config(max_files_changed=5, max_lines_changed=5)
-    policy = evaluate_policy(task, diff, config)
+    policy = evaluate_policy(task, diff, config, repo_root=str(repo))
     assert policy.passed
 
     config2 = Config(max_files_changed=1, max_lines_changed=1)
-    policy2 = evaluate_policy(task, diff, config2)
+    policy2 = evaluate_policy(task, diff, config2, repo_root=str(repo))
     assert not policy2.passed
     assert any("Too many lines" in r for r in policy2.reasons)
