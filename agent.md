@@ -5,6 +5,7 @@
 - Touch as few files as possible; avoid refactors unless required to meet the task or fix a defect the task uncovers.
 - Avoid new dependencies; prefer the Python standard library. If a dependency is unavoidable, pin its exact version.
 - Prefer short, composable functions with explicit inputs/outputs.
+- Whenever `governor.yaml` changes, update `docs/governor-schema.json` to reflect the new configuration schema.
 
 ## Testing Rules
 - Any new public function or behaviour change requires a deterministic pytest covering the change.

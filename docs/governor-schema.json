@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Governor Configuration",
+  "type": "object",
+  "properties": {
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "max_files_changed": { "type": "integer", "minimum": 0 },
+    "max_lines_changed": { "type": "integer", "minimum": 0 },
+    "max_function_lines": { "type": ["integer", "null"], "minimum": 1 },
+    "docstring_required": { "type": "boolean" },
+    "docstring_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "min_comment_ratio": { "type": ["number", "null"], "minimum": 0 },
+    "comment_ratio_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "detect_unused_functions": { "type": "boolean" },
+    "unused_function_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "detect_unused_files": { "type": "boolean" },
+    "unused_file_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "gates": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Mapping of gate name to shell command"
+    }
+  },
+  "required": ["schema_version", "max_files_changed", "max_lines_changed", "gates"],
+  "additionalProperties": false
+}

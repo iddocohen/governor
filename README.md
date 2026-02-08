@@ -42,6 +42,8 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - `gates`: command strings for format/lint/tests (order matters).
 - Optional gates: add `optional_gates` in task front matter; failures become warnings only.
 
+Config schema: see `docs/governor-schema.json` (JSON Schema 2020-12). Keep this in sync whenever you add/change config fields.
+
 ## Layout
 - Library code lives in `lib/governor/`.
 - Tasks live in `tasks/`; docs under `docs/`; evidence and outputs under `.governor/` (ignored).
