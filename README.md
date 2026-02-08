@@ -35,10 +35,11 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 ## Policy config (governor.yaml)
 - `max_files_changed`, `max_lines_changed`: global caps on diff size.
 - `max_function_lines`: optional limit for Python functions (lines = `end_lineno - lineno + 1`). Only functions touched in the diff are checked. Defaults to `50` for this repo; set to `null` to disable.
-- `docstring_required`: require docstrings on functions (severity via `docstring_severity`: `fail` or `warn`).
-- `min_comment_ratio`: optional minimum comment-to-code ratio per changed file (severity via `comment_ratio_severity`).
-- `detect_unused_functions` / `unused_function_severity`: flag functions defined but never referenced in repo (heuristic).
-- `detect_unused_files` / `unused_file_severity`: flag changed Python files whose stem is unused elsewhere (heuristic).
+- Severity-per-key: keys that support severities accept either a bare value or an object with `value` and `severity` (`warn` or `fail`). If severity is omitted, it defaults to `fail`. Example: `docstring_required: { value: true, severity: warn }`.
+- `docstring_required`: require docstrings on functions (supports severity).
+- `min_comment_ratio`: optional minimum comment-to-code ratio per changed file (supports severity).
+- `detect_unused_functions`: flag functions defined but never referenced in repo (heuristic; supports severity).
+- `detect_unused_files`: flag changed Python files whose stem is unused elsewhere (heuristic; supports severity).
 - `gates`: command strings for format/lint/tests (order matters).
 - Optional gates: add `optional_gates` in task front matter; failures become warnings only.
 

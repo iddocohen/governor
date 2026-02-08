@@ -3,14 +3,15 @@ max_files_changed: 25
 max_lines_changed: 800
 # Optional function length limit (lines); set to 50 for Governor itself
 max_function_lines: 50
-docstring_required: true
-docstring_severity: warn
+docstring_required:
+  value: true
+  severity: fail
 min_comment_ratio: null
-comment_ratio_severity: warn
+comment_ratio_severity: fail
 detect_unused_functions: false
-unused_function_severity: warn
+unused_function_severity: fail
 detect_unused_files: false
-unused_file_severity: warn
+unused_file_severity: fail
 # Gates are run in order
 # Each gate should be a shell command string
 # Defaults can be overridden per task
