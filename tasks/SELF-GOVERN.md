@@ -13,6 +13,7 @@ allowed_paths:
   - requirements-dev.txt
   - .github/workflows/
   - governor.yaml
+  - .gitignore
 forbidden_paths: []
 required_gates:
   - format
