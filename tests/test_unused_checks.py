@@ -9,7 +9,14 @@ from governor.tasks import Task
 
 def _git(cmd: str, cwd: Path) -> str:
     """Run a git command and return stdout."""
-    result = subprocess.run(cmd, cwd=cwd, shell=True, capture_output=True, text=True)
+    result = subprocess.run(
+        cmd,
+        cwd=cwd,
+        shell=True,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if result.returncode != 0:
         raise RuntimeError(result.stderr)
     return result.stdout.strip()
