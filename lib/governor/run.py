@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import sys
@@ -18,6 +19,19 @@ from .tasks import TaskParseError, load_task_for_path
 
 class GovernorError(RuntimeError):
     """Raised for Governor runtime errors."""
+
+
+@dataclasses.dataclass
+class RunState:
+    """State for a Governor execution."""
+
+    task: Any
+    config: Any
+    outputs: OutputStore
+    run_id: str
+    render_events: list[dict[str, Any]]
+    context: dict[str, Any]
+    repo_root: str
 
 
 def _first_present(primary: str | None, fallback: str | None) -> str | None:
@@ -142,6 +156,47 @@ def _persist_outputs(
     outputs.save()
 
 
+def _execute_run(
+    state: RunState,
+    base_sha: str | None,
+    head_sha: str | None,
+) -> tuple[bool, str]:
+    """Run diff/policy/gates/evidence and return status and evidence path."""
+    base_sha, head_sha = _resolve_shas(base_sha, head_sha)
+    os.environ["GOV_BASE_SHA"] = base_sha
+    os.environ["GOV_HEAD_SHA"] = head_sha
+
+    diff = compute_diff(base_sha, head_sha, repo_root=state.repo_root)
+    policy = evaluate_policy(state.task, diff, state.config, repo_root=state.repo_root)
+    gate_results, gates_passed = _maybe_run_gates(
+        policy,
+        state.task,
+        state.config,
+        state.repo_root,
+        optional_gates=state.task.optional_gates,
+    )
+
+    rendered_outputs = _render_outputs(state.task, state.context, state.render_events)
+    _persist_outputs(state.outputs, state.run_id, state.task.task_id, rendered_outputs)
+
+    evidence_inputs = EvidenceInputs(
+        task=state.task,
+        diff=diff,
+        policy=policy,
+        gates=gate_results,
+        render_events=state.render_events,
+        outputs_path=state.outputs.path,
+        run_id=state.run_id,
+    )
+    evidence_path = write_evidence(
+        inputs=evidence_inputs,
+        retention=state.config.evidence_retention,
+    )
+
+    overall_passed = policy.passed and gates_passed
+    return overall_passed, evidence_path
+
+
 def run_governor(
     task_path: str,
     base_sha: str | None,
@@ -153,41 +208,23 @@ def run_governor(
     exit_code = 1
     try:
         task, config, outputs, run_id, render_events, context = _prepare_run(task_path, repo_root)
+        state = RunState(
+            task=task,
+            config=config,
+            outputs=outputs,
+            run_id=run_id,
+            render_events=render_events,
+            context=context,
+            repo_root=repo_root,
+        )
 
-        _render_texts([task.body], context, render_events)
-        _render_texts(task.acceptance_criteria, context, render_events)
+        _render_texts([task.body], state.context, state.render_events)
+        _render_texts(task.acceptance_criteria, state.context, state.render_events)
 
         if render_only:
             exit_code = 0
         else:
-            base_sha, head_sha = _resolve_shas(base_sha, head_sha)
-            os.environ["GOV_BASE_SHA"] = base_sha
-            os.environ["GOV_HEAD_SHA"] = head_sha
-
-            diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
-            policy = evaluate_policy(task, diff, config, repo_root=repo_root)
-            gate_results, gates_passed = _maybe_run_gates(
-                policy, task, config, repo_root, optional_gates=task.optional_gates
-            )
-
-            rendered_outputs = _render_outputs(task, context, render_events)
-            _persist_outputs(outputs, run_id, task.task_id, rendered_outputs)
-
-            evidence_inputs = EvidenceInputs(
-                task=task,
-                diff=diff,
-                policy=policy,
-                gates=gate_results,
-                render_events=render_events,
-                outputs_path=outputs.path,
-                run_id=run_id,
-            )
-            evidence_path = write_evidence(
-                inputs=evidence_inputs,
-                retention=config.evidence_retention,
-            )
-
-            overall_passed = policy.passed and gates_passed
+            overall_passed, evidence_path = _execute_run(state, base_sha, head_sha)
             if not overall_passed:
                 print(f"Governor failed. Evidence: {evidence_path}")
             else:
