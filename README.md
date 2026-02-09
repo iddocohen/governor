@@ -44,6 +44,7 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - `detect_duplicate_files`: flag changed files with identical content to another tracked file.
 - `detect_duplicate_functions`: flag changed Python functions with identical AST structure to another function.
 - `detect_duplicate_folders`: flag changed folders whose full contents match another folder.
+- `simplicity`: apply deterministic simplicity limits (max branches, nesting, params, returns, bool ops).
 - `gates`: command strings for format/lint/tests (order matters).
 - Optional gates: add `optional_gates` in the task registry; failures become warnings only.
 

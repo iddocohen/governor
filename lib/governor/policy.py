@@ -43,6 +43,7 @@ def evaluate_policy(
     """Evaluate policy and return pass/fail with reasons and warnings."""
     reasons: list[str] = []
     warnings: list[str] = []
+    simplicity_config = config.simplicity or {}
     effective_max_fn = (
         task.max_function_lines
         if task.max_function_lines is not None
@@ -63,7 +64,16 @@ def evaluate_policy(
     if diff.total_lines > config.max_lines_changed:
         reasons.append(f"Too many lines changed: {diff.total_lines} > {config.max_lines_changed}")
 
-    if effective_max_fn is not None:
+    if simplicity_config:
+        _append_simplicity_checks(
+            diff,
+            config,
+            repo_root,
+            reasons,
+            warnings,
+            effective_max_fn,
+        )
+    elif effective_max_fn is not None:
         _append_with_severity(
             _check_function_lengths(diff, effective_max_fn, repo_root), reasons, warnings
         )
@@ -108,6 +118,207 @@ def _check_function_lengths(diff: DiffResult, max_lines: int, repo_root: str) ->
                     f"lines {node.lineno}-{node.end_lineno}"
                 )
     return reasons
+
+
+def _parse_simplicity_limits(
+    config: Config, default_max_lines: int | None
+) -> tuple[dict[str, int | None], str, list[str]]:
+    """Parse simplicity settings and return limits, severity, and errors."""
+    simplicity = config.simplicity or {}
+    errors: list[str] = []
+    severity = str(simplicity.get("severity", "fail"))
+    if severity not in ("warn", "fail"):
+        errors.append(f"Invalid simplicity severity: {severity}")
+        severity = "fail"
+
+    def _parse_int(key: str, fallback: int | None = None) -> int | None:
+        raw = simplicity.get(key, fallback)
+        if raw is None:
+            return None
+        if isinstance(raw, bool):
+            errors.append(f"Invalid simplicity value for {key}: {raw}")
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            errors.append(f"Invalid simplicity value for {key}: {raw}")
+            return None
+        if value < 0:
+            errors.append(f"Invalid simplicity value for {key}: {value}")
+            return None
+        return value
+
+    limits = {
+        "max_function_lines": _parse_int("max_function_lines", default_max_lines),
+        "max_branches": _parse_int("max_branches"),
+        "max_nesting": _parse_int("max_nesting"),
+        "max_params": _parse_int("max_params"),
+        "max_returns": _parse_int("max_returns"),
+        "max_bool_ops": _parse_int("max_bool_ops"),
+    }
+    return limits, severity, errors
+
+
+_BRANCH_NODES = (
+    ast.If,
+    ast.For,
+    ast.While,
+    ast.Try,
+    ast.With,
+    ast.Match,
+    ast.AsyncFor,
+    ast.AsyncWith,
+)
+
+
+class _FunctionMetrics(ast.NodeVisitor):
+    """Collect simplicity metrics for a single function."""
+
+    def __init__(self, root: ast.AST) -> None:
+        self.root = root
+        self.branch_count = 0
+        self.max_nesting = 0
+        self.return_count = 0
+        self.bool_ops = 0
+        self._depth = 0
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802
+        if node is self.root:
+            self.generic_visit(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:  # noqa: N802
+        if node is self.root:
+            self.generic_visit(node)
+
+    def visit_Return(self, node: ast.Return) -> None:  # noqa: N802
+        self.return_count += 1
+        self.generic_visit(node)
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> None:  # noqa: N802
+        self.bool_ops += max(0, len(node.values) - 1)
+        self.generic_visit(node)
+
+    def visit(self, node: ast.AST) -> None:  # noqa: A003
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node is not self.root:
+            return
+        super().visit(node)
+
+    def _visit_branch(self, node: ast.AST) -> None:
+        self.branch_count += 1
+        self._depth += 1
+        self.max_nesting = max(self.max_nesting, self._depth)
+        self.generic_visit(node)
+        self._depth -= 1
+
+    def visit_If(self, node: ast.If) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_For(self, node: ast.For) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_While(self, node: ast.While) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_With(self, node: ast.With) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_Match(self, node: ast.Match) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:  # noqa: N802
+        self._visit_branch(node)
+
+
+def _count_params(node: ast.AST) -> int:
+    """Return the number of parameters in a function definition."""
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return 0
+    args = node.args
+    count = len(args.posonlyargs) + len(args.args) + len(args.kwonlyargs)
+    if args.vararg is not None:
+        count += 1
+    if args.kwarg is not None:
+        count += 1
+    return count
+
+
+def _append_simplicity_checks(
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+    default_max_lines: int | None,
+) -> None:
+    """Apply simplicity thresholds to changed Python files."""
+    limits, severity, config_errors = _parse_simplicity_limits(config, default_max_lines)
+    if config_errors:
+        errors.extend(config_errors)
+        return
+
+    findings: list[str] = []
+    max_lines = limits.get("max_function_lines")
+    max_branches = limits.get("max_branches")
+    max_nesting = limits.get("max_nesting")
+    max_params = limits.get("max_params")
+    max_returns = limits.get("max_returns")
+    max_bool_ops = limits.get("max_bool_ops")
+
+    for path in diff.changed_files:
+        if not path.endswith(".py"):
+            continue
+        file_path = os.path.join(repo_root, path)
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                source = f.read()
+            tree = ast.parse(source, filename=path)
+        except (FileNotFoundError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            if max_lines is not None and hasattr(node, "end_lineno") and node.end_lineno:
+                length = node.end_lineno - node.lineno + 1
+                if length > max_lines:
+                    findings.append(
+                        "Simplicity max_function_lines "
+                        f"({length} > {max_lines}): {path}::{node.name}"
+                    )
+            params = _count_params(node)
+            if max_params is not None and params > max_params:
+                findings.append(
+                    f"Simplicity max_params ({params} > {max_params}): {path}::{node.name}"
+                )
+            metrics = _FunctionMetrics(node)
+            metrics.visit(node)
+            if max_branches is not None and metrics.branch_count > max_branches:
+                findings.append(
+                    "Simplicity max_branches "
+                    f"({metrics.branch_count} > {max_branches}): {path}::{node.name}"
+                )
+            if max_nesting is not None and metrics.max_nesting > max_nesting:
+                findings.append(
+                    "Simplicity max_nesting "
+                    f"({metrics.max_nesting} > {max_nesting}): {path}::{node.name}"
+                )
+            if max_returns is not None and metrics.return_count > max_returns:
+                findings.append(
+                    "Simplicity max_returns "
+                    f"({metrics.return_count} > {max_returns}): {path}::{node.name}"
+                )
+            if max_bool_ops is not None and metrics.bool_ops > max_bool_ops:
+                findings.append(
+                    "Simplicity max_bool_ops "
+                    f"({metrics.bool_ops} > {max_bool_ops}): {path}::{node.name}"
+                )
+
+    _append_with_severity(findings, errors, warnings, severity)
 
 
 def _append_with_severity(

@@ -9,15 +9,12 @@ docstring_required:
 min_comment_ratio:
   value: null
   severity: fail
-comment_ratio_severity: fail
 detect_unused_functions:
   value: true
   severity: fail
-unused_function_severity: fail
 detect_unused_files:
   value: true
   severity: fail
-unused_file_severity: fail
 detect_duplicate_files:
   value: true
   severity: fail
@@ -26,6 +23,14 @@ detect_duplicate_functions:
   severity: fail
 detect_duplicate_folders:
   value: true
+  severity: fail
+simplicity:
+  max_function_lines: 50
+  max_branches: 8
+  max_nesting: 3
+  max_params: 5
+  max_returns: 3
+  max_bool_ops: 3
   severity: fail
 # Gates are run in order
 # Each gate should be a shell command string

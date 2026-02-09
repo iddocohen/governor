@@ -16,7 +16,6 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "docstring_severity": { "type": "string", "enum": ["warn", "fail"] },
     "min_comment_ratio": {
       "oneOf": [
         { "type": ["number", "null"], "minimum": 0 },
@@ -26,7 +25,6 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "comment_ratio_severity": { "type": "string", "enum": ["warn", "fail"] },
     "detect_unused_functions": {
       "oneOf": [
         { "type": "boolean" },
@@ -36,7 +34,6 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "unused_function_severity": { "type": "string", "enum": ["warn", "fail"] },
     "detect_unused_files": {
       "oneOf": [
         { "type": "boolean" },
@@ -46,7 +43,6 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "unused_file_severity": { "type": "string", "enum": ["warn", "fail"] },
     "detect_duplicate_files": {
       "oneOf": [
         { "type": "boolean" },
@@ -56,7 +52,6 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "duplicate_file_severity": { "type": "string", "enum": ["warn", "fail"] },
     "detect_duplicate_functions": {
       "oneOf": [
         { "type": "boolean" },
@@ -66,7 +61,6 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "duplicate_function_severity": { "type": "string", "enum": ["warn", "fail"] },
     "detect_duplicate_folders": {
       "oneOf": [
         { "type": "boolean" },
@@ -76,7 +70,19 @@
         }, "required": ["value"], "additionalProperties": false }
       ]
     },
-    "duplicate_folder_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "simplicity": {
+      "type": "object",
+      "properties": {
+        "max_function_lines": { "type": ["integer", "null"], "minimum": 1 },
+        "max_branches": { "type": ["integer", "null"], "minimum": 0 },
+        "max_nesting": { "type": ["integer", "null"], "minimum": 0 },
+        "max_params": { "type": ["integer", "null"], "minimum": 0 },
+        "max_returns": { "type": ["integer", "null"], "minimum": 0 },
+        "max_bool_ops": { "type": ["integer", "null"], "minimum": 0 },
+        "severity": { "type": "string", "enum": ["warn", "fail"] }
+      },
+      "additionalProperties": false
+    },
     "gates": {
       "type": "object",
       "additionalProperties": { "type": "string" },

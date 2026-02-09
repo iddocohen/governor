@@ -11,6 +11,7 @@ def test_parses_severity_dicts():
         "detect_duplicate_files": {"value": True, "severity": "warn"},
         "detect_duplicate_functions": {"value": True},
         "detect_duplicate_folders": {"value": False, "severity": "fail"},
+        "simplicity": {"max_branches": 2, "severity": "warn"},
     }
     cfg = Config.from_dict(data)
     assert cfg.docstring_required is True
@@ -28,3 +29,5 @@ def test_parses_severity_dicts():
     assert cfg.duplicate_function_severity == "fail"
     assert cfg.detect_duplicate_folders is False
     assert cfg.duplicate_folder_severity == "fail"
+    assert cfg.simplicity["max_branches"] == 2
+    assert cfg.simplicity["severity"] == "warn"

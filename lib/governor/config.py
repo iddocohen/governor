@@ -46,6 +46,7 @@ class Config:
     duplicate_function_severity: str = "fail"
     detect_duplicate_folders: bool = False
     duplicate_folder_severity: str = "fail"
+    simplicity: dict[str, Any] = dataclasses.field(default_factory=dict)
     gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
@@ -90,6 +91,7 @@ class Config:
             detect_duplicate_folders=bool(dup_folders),
             duplicate_folder_severity=dup_folders_sev,
             gates=dict(data.get("gates", {})) or cls().gates,
+            simplicity=dict(data.get("simplicity", {})),
             task_defaults=dict(data.get("task_defaults", {})),
             risk_profiles=dict(data.get("risk_profiles", {})),
             tasks=dict(data.get("tasks", {})),
