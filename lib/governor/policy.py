@@ -71,17 +71,23 @@ def _append_diff_budget_violations(
     max_lines_added = limits["max_lines_added"]
     max_lines_removed = limits["max_lines_removed"]
 
-    if max_files_changed is not None and len(diff.changed_files) > max_files_changed:
-        reasons.append(f"Too many files changed: {len(diff.changed_files)} > {max_files_changed}")
+    if max_files_changed is not None:
+        if len(diff.changed_files) > max_files_changed:
+            reasons.append(
+                f"Too many files changed: {len(diff.changed_files)} > {max_files_changed}"
+            )
 
-    if max_lines_changed is not None and diff.total_lines > max_lines_changed:
-        reasons.append(f"Too many lines changed: {diff.total_lines} > {max_lines_changed}")
+    if max_lines_changed is not None:
+        if diff.total_lines > max_lines_changed:
+            reasons.append(f"Too many lines changed: {diff.total_lines} > {max_lines_changed}")
 
-    if max_lines_added is not None and diff.total_added > max_lines_added:
-        reasons.append(f"Too many lines added: {diff.total_added} > {max_lines_added}")
+    if max_lines_added is not None:
+        if diff.total_added > max_lines_added:
+            reasons.append(f"Too many lines added: {diff.total_added} > {max_lines_added}")
 
-    if max_lines_removed is not None and diff.total_removed > max_lines_removed:
-        reasons.append(f"Too many lines removed: {diff.total_removed} > {max_lines_removed}")
+    if max_lines_removed is not None:
+        if diff.total_removed > max_lines_removed:
+            reasons.append(f"Too many lines removed: {diff.total_removed} > {max_lines_removed}")
 
 
 def evaluate_policy(
@@ -128,7 +134,7 @@ def _read_text(repo_root: str, path: str) -> str | None:
     try:
         with open(os.path.join(repo_root, path), encoding="utf-8") as f:
             return f.read()
-    except FileNotFoundError:
+    except (FileNotFoundError, UnicodeDecodeError):
         return None
 
 

@@ -33,6 +33,27 @@ class TaskParseError(RuntimeError):
     pass
 
 
+def _list_or_empty(value: Any) -> list[Any]:
+    """Return a list for the value, or an empty list when None."""
+    if value is None:
+        return []
+    return list(value)
+
+
+def _dict_or_empty(value: Any) -> dict[str, Any]:
+    """Return a dict for the value, or an empty dict when None."""
+    if value is None:
+        return {}
+    return dict(value)
+
+
+def _missing_required(field: str, merged: dict[str, Any]) -> bool:
+    """Return True if a required field is missing or None."""
+    if field not in merged:
+        return True
+    return merged[field] is None
+
+
 def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
     """Split YAML front matter from task body text."""
     if not text.startswith("---\n"):
@@ -70,12 +91,12 @@ def load_task(path: str) -> Task:
         task_id=str(meta["task_id"]),
         title=str(meta["title"]),
         risk_level=str(meta["risk_level"]),
-        allowed_paths=list(meta.get("allowed_paths") or []),
-        forbidden_paths=list(meta.get("forbidden_paths") or []),
-        required_gates=list(meta.get("required_gates") or []),
-        optional_gates=list(meta.get("optional_gates") or []),
-        acceptance_criteria=list(meta.get("acceptance_criteria") or []),
-        outputs=dict(meta.get("outputs") or {}),
+        allowed_paths=_list_or_empty(meta.get("allowed_paths")),
+        forbidden_paths=_list_or_empty(meta.get("forbidden_paths")),
+        required_gates=_list_or_empty(meta.get("required_gates")),
+        optional_gates=_list_or_empty(meta.get("optional_gates")),
+        acceptance_criteria=_list_or_empty(meta.get("acceptance_criteria")),
+        outputs=_dict_or_empty(meta.get("outputs")),
         max_function_lines=(
             int(meta["max_function_lines"]) if meta.get("max_function_lines") else None
         ),
@@ -122,8 +143,8 @@ def _resolve_body_path(body_path: str, repo_root: str) -> Path:
 def resolve_task_id(task_path: str, config: Config, repo_root: str = ".") -> str:
     """Resolve a task id from a task path using the task registry."""
     target = Path(repo_root, task_path).resolve()
-    for task_id, spec in (config.tasks or {}).items():
-        body_path = (spec or {}).get("body_path")
+    for task_id, spec in _dict_or_empty(config.tasks).items():
+        body_path = _dict_or_empty(spec).get("body_path")
         if not body_path:
             continue
         try:
@@ -137,21 +158,20 @@ def resolve_task_id(task_path: str, config: Config, repo_root: str = ".") -> str
 
 def _merge_task_metadata(task_id: str, config: Config) -> dict[str, Any]:
     """Merge task defaults, risk profile, and task spec."""
-    tasks = config.tasks or {}
+    tasks = _dict_or_empty(config.tasks)
     if task_id not in tasks:
         raise TaskParseError(f"Task '{task_id}' not found in governor.yaml")
-    spec = dict(tasks.get(task_id) or {})
+    spec = _dict_or_empty(tasks.get(task_id))
 
     risk_profile = spec.pop("risk_profile", None)
-    profile_data = {}
+    profile_data: dict[str, Any] = {}
     if risk_profile:
-        profiles = config.risk_profiles or {}
+        profiles = _dict_or_empty(config.risk_profiles)
         if risk_profile not in profiles:
             raise TaskParseError(f"Unknown risk_profile '{risk_profile}' for task {task_id}")
-        profile_data = dict(profiles.get(risk_profile) or {})
+        profile_data = _dict_or_empty(profiles.get(risk_profile))
 
-    merged: dict[str, Any] = {}
-    merged.update(config.task_defaults or {})
+    merged: dict[str, Any] = _dict_or_empty(config.task_defaults)
     merged.update(profile_data)
     merged.update(spec)
     merged.setdefault("task_id", task_id)
@@ -166,7 +186,9 @@ def _resolve_task_body(task_id: str, merged: dict[str, Any], repo_root: str) -> 
         raise TaskParseError(f"Task {task_id} cannot define both body and body_path")
     if body_path:
         body = load_task_body(str(_resolve_body_path(body_path, repo_root)))
-    return body or ""
+    if body is None:
+        return ""
+    return str(body)
 
 
 def _validate_task_fields(task_id: str, merged: dict[str, Any]) -> None:
@@ -181,7 +203,7 @@ def _validate_task_fields(task_id: str, merged: dict[str, Any]) -> None:
         "acceptance_criteria",
         "outputs",
     ]
-    missing = [k for k in required_fields if k not in merged or merged[k] is None]
+    missing = [k for k in required_fields if _missing_required(k, merged)]
     if missing:
         raise TaskParseError(
             f"Task '{task_id}' missing required fields in governor.yaml: {', '.join(missing)}"
@@ -197,12 +219,12 @@ def load_task_from_registry(task_id: str, config: Config, repo_root: str = ".") 
         task_id=str(merged["task_id"]),
         title=str(merged["title"]),
         risk_level=str(merged["risk_level"]),
-        allowed_paths=list(merged.get("allowed_paths") or []),
-        forbidden_paths=list(merged.get("forbidden_paths") or []),
-        required_gates=list(merged.get("required_gates") or []),
-        optional_gates=list(merged.get("optional_gates") or []),
-        acceptance_criteria=list(merged.get("acceptance_criteria") or []),
-        outputs=dict(merged.get("outputs") or {}),
+        allowed_paths=_list_or_empty(merged.get("allowed_paths")),
+        forbidden_paths=_list_or_empty(merged.get("forbidden_paths")),
+        required_gates=_list_or_empty(merged.get("required_gates")),
+        optional_gates=_list_or_empty(merged.get("optional_gates")),
+        acceptance_criteria=_list_or_empty(merged.get("acceptance_criteria")),
+        outputs=_dict_or_empty(merged.get("outputs")),
         max_function_lines=(
             int(merged["max_function_lines"]) if merged.get("max_function_lines") else None
         ),
@@ -243,7 +265,8 @@ def load_task_for_path(task_path: str, config: Config, repo_root: str = ".") -> 
                 f"Task file {task_path} has no front matter and is not registered in governor.yaml"
             ) from exc
 
-    if task_path in (config.tasks or {}):
+    tasks = _dict_or_empty(config.tasks)
+    if task_path in tasks:
         return load_task_from_registry(task_path, config, repo_root=repo_root)
 
     raise TaskParseError(f"Task file not found: {task_path}")

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .diff import DiffResult
+from .policy import _iter_changed_python_paths, _load_tree
 
 TODO_MARKERS = ("TODO", "FIXME", "XXX")
 COMMENTED_CODE_RE = re.compile(
@@ -34,7 +35,7 @@ def is_test_path(path: str) -> bool:
 
 def changed_python_files(diff: DiffResult) -> list[str]:
     """Return changed Python file paths."""
-    return [path for path in diff.changed_files if path.endswith(".py")]
+    return _iter_changed_python_paths(diff)
 
 
 def _read_lines(repo_root: str, path: str) -> list[str] | None:
@@ -44,22 +45,6 @@ def _read_lines(repo_root: str, path: str) -> list[str] | None:
             return f.read().splitlines()
     except (FileNotFoundError, UnicodeDecodeError):
         return None
-
-
-def _parse_tree(source: str, path: str) -> ast.Module | None:
-    """Parse Python source into an AST module."""
-    try:
-        return ast.parse(source, filename=path)
-    except SyntaxError:
-        return None
-
-
-def _load_tree(repo_root: str, path: str) -> ast.Module | None:
-    """Load and parse a Python file from the repo."""
-    lines = _read_lines(repo_root, path)
-    if lines is None:
-        return None
-    return _parse_tree("\n".join(lines), path)
 
 
 def _changed_lines(diff: DiffResult, path: str) -> list[int]:
@@ -101,67 +86,143 @@ def _missing_type_hints(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[st
     return missing
 
 
+def _class_public_symbols(
+    node: ast.ClassDef, changed_lines: set[int]
+) -> list[tuple[str, ast.AST, str]]:
+    """Collect public class symbols and their changed methods."""
+    symbols: list[tuple[str, ast.AST, str]] = []
+    if node.lineno in changed_lines:
+        symbols.append((node.name, node, "class"))
+    for child in node.body:
+        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if not _public_name(child.name):
+            continue
+        if child.lineno in changed_lines:
+            symbols.append((f"{node.name}.{child.name}", child, "function"))
+    return symbols
+
+
 def _collect_public_symbols(
     tree: ast.Module, changed_lines: set[int]
 ) -> list[tuple[str, ast.AST, str]]:
     """Collect public symbols with changed definitions."""
     symbols: list[tuple[str, ast.AST, str]] = []
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and _public_name(node.name):
-            if node.lineno in changed_lines:
-                symbols.append((node.name, node, "class"))
-            for child in node.body:
-                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef) and _public_name(
-                    child.name
-                ):
-                    if child.lineno in changed_lines:
-                        symbols.append((f"{node.name}.{child.name}", child, "function"))
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _public_name(node.name):
+        if isinstance(node, ast.ClassDef):
+            if not _public_name(node.name):
+                continue
+            symbols.extend(_class_public_symbols(node, changed_lines))
+            continue
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if not _public_name(node.name):
+                continue
             if node.lineno in changed_lines:
                 symbols.append((node.name, node, "function"))
     return symbols
+
+
+def _symbol_issues(
+    path: str,
+    symbols: list[tuple[str, ast.AST, str]],
+    require_docstring: bool,
+    require_type_hints: bool,
+) -> list[str]:
+    """Return issues for symbol docstrings and type hints."""
+    issues: list[str] = []
+    for name, node, kind in symbols:
+        if kind == "class":
+            issues.extend(_class_symbol_issues(path, name, node, require_docstring))
+            continue
+        issues.extend(
+            _function_symbol_issues(path, name, node, require_docstring, require_type_hints)
+        )
+    return issues
+
+
+def _class_symbol_issues(
+    path: str, name: str, node: ast.AST, require_docstring: bool
+) -> list[str]:
+    """Return issues for a public class symbol."""
+    if not require_docstring:
+        return []
+    if ast.get_docstring(node, clean=False):
+        return []
+    return [f"Public class missing docstring: {path}::{name}"]
+
+
+def _function_symbol_issues(
+    path: str,
+    name: str,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    require_docstring: bool,
+    require_type_hints: bool,
+) -> list[str]:
+    """Return issues for a public function symbol."""
+    issues: list[str] = []
+    if require_docstring:
+        if not ast.get_docstring(node, clean=False):
+            issues.append(f"Public function missing docstring: {path}::{name}")
+    if require_type_hints:
+        missing = _missing_type_hints(node)
+        if missing:
+            issues.append(
+                f"Public function missing type hints ({', '.join(missing)}): {path}::{name}"
+            )
+    return issues
+
+
+def _iter_public_symbol_entries(
+    diff: DiffResult, repo_root: str, include_tests: bool
+) -> list[tuple[str, list[tuple[str, ast.AST, str]], bool]]:
+    """Collect public symbol entries per changed file."""
+    entries: list[tuple[str, list[tuple[str, ast.AST, str]], bool]] = []
+    for path in changed_python_files(diff):
+        if not include_tests:
+            if is_test_path(path):
+                continue
+        tree = _load_tree(repo_root, path)
+        if tree is None:
+            continue
+        changed = set(diff.changed_lines.get(path, set()))
+        symbols = _collect_public_symbols(tree, changed)
+        entries.append((path, symbols, is_test_path(path)))
+    return entries
+
+
+def _diff_has_tests(diff: DiffResult) -> bool:
+    """Return True when the diff includes any test files."""
+    for path in diff.changed_files:
+        if is_test_path(path):
+            return True
+    return False
 
 
 def public_symbol_issues(
     diff: DiffResult, repo_root: str, settings: dict[str, Any] | None = None
 ) -> list[str]:
     """Validate docstrings and type hints for new public symbols."""
-    settings = settings or {}
-    require_docstring = settings.get("require_docstring", True)
-    require_type_hints = settings.get("require_type_hints", True)
-    require_tests = settings.get("require_tests", True)
-    include_tests = settings.get("include_tests", False)
+    if settings is None:
+        settings = {}
+    require_docstring = _bool_setting(settings, "require_docstring", True)
+    require_type_hints = _bool_setting(settings, "require_type_hints", True)
+    require_tests = _bool_setting(settings, "require_tests", True)
+    include_tests = _bool_setting(settings, "include_tests", False)
 
     issues: list[str] = []
     public_symbols_found = False
-    tests_changed = any(is_test_path(path) for path in diff.changed_files)
+    tests_changed = _diff_has_tests(diff)
 
-    for path in changed_python_files(diff):
-        if not include_tests and is_test_path(path):
-            continue
-        tree = _load_tree(repo_root, path)
-        if tree is None:
-            continue
-        changed = set(diff.changed_lines.get(path, set()))
-        symbols = _collect_public_symbols(tree, changed)
-        if symbols and not is_test_path(path):
-            public_symbols_found = True
-        for name, node, kind in symbols:
-            if kind == "class":
-                if require_docstring and not ast.get_docstring(node, clean=False):
-                    issues.append(f"Public class missing docstring: {path}::{name}")
-                continue
-            if require_docstring and not ast.get_docstring(node, clean=False):
-                issues.append(f"Public function missing docstring: {path}::{name}")
-            if require_type_hints:
-                missing = _missing_type_hints(node)
-                if missing:
-                    issues.append(
-                        f"Public function missing type hints ({', '.join(missing)}): {path}::{name}"
-                    )
+    for path, symbols, is_test in _iter_public_symbol_entries(diff, repo_root, include_tests):
+        if symbols:
+            if not is_test:
+                public_symbols_found = True
+        issues.extend(_symbol_issues(path, symbols, require_docstring, require_type_hints))
 
-    if require_tests and public_symbols_found and not tests_changed:
-        issues.append("New public symbols require tests; no files under tests/ changed.")
+    if require_tests:
+        if public_symbols_found:
+            if not tests_changed:
+                issues.append("New public symbols require tests; no files under tests/ changed.")
 
     return issues
 
@@ -182,9 +243,10 @@ def _int_setting(settings: dict[str, Any], key: str, default: int) -> int:
     if isinstance(value, bool):
         return default
     try:
-        return int(value)
+        value = int(value)
     except (TypeError, ValueError):
-        return default
+        value = default
+    return value
 
 
 def _line_has_marker(line: str, markers: tuple[str, ...]) -> str | None:
@@ -312,7 +374,8 @@ def slop_diff_issues(
     diff: DiffResult, repo_root: str, settings: dict[str, Any] | None = None
 ) -> list[str]:
     """Run diff-scoped slop heuristics and return issues."""
-    settings = settings or {}
+    if settings is None:
+        settings = {}
     issues: list[str] = []
     if _bool_setting(settings, "forbid_todos", True):
         issues.extend(_todo_issues(diff, repo_root))

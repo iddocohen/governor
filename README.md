@@ -20,6 +20,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
+`requirements-dev.txt` includes `-e .` so the `governor` package is installed in editable mode.
 
 ## Run Governor locally
 Provide base/head SHAs (e.g., from `git merge-base` and `git rev-parse HEAD`).

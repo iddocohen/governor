@@ -1,41 +1,31 @@
-import subprocess
+from pathlib import Path
 
 from governor.config import Config
 from governor.diff import compute_diff
 from governor.policy import evaluate_policy
 from governor.tasks import Task
+from tests.helpers import run_git
 
 
-def _git(cmd, cwd):
-    result = subprocess.run(cmd, cwd=cwd, shell=True, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr)
-    return result.stdout.strip()
+def _init_repo(repo: Path) -> None:
+    """Initialize a git repo with user config."""
+    run_git("git init", repo)
+    run_git("git config user.email test@example.com", repo)
+    run_git("git config user.name Tester", repo)
 
 
-def test_diff_and_policy(tmp_path):
-    repo = tmp_path
-    _git("git init", repo)
-    _git("git config user.email test@example.com", repo)
-    _git("git config user.name Tester", repo)
-
+def _commit_readme(repo: Path, content: str, message: str) -> str:
+    """Write README.md and commit, returning the commit sha."""
     file_path = repo / "README.md"
-    file_path.write_text("hello\n")
-    _git("git add README.md", repo)
-    _git("git commit -m 'init'", repo)
-    base_sha = _git("git rev-parse HEAD", repo)
+    file_path.write_text(content)
+    run_git("git add README.md", repo)
+    run_git(f"git commit -m {message}", repo)
+    return run_git("git rev-parse HEAD", repo)
 
-    file_path.write_text("hello world\nnew line\n")
-    _git("git add README.md", repo)
-    _git("git commit -m 'update'", repo)
-    head_sha = _git("git rev-parse HEAD", repo)
 
-    diff = compute_diff(base_sha, head_sha, repo_root=str(repo))
-    assert diff.changed_files == ["README.md"]
-    assert diff.total_lines == 3
-    assert diff.changed_lines["README.md"]  # non-empty
-
-    task = Task(
+def _basic_task() -> Task:
+    """Create a minimal task for policy checks."""
+    return Task(
         task_id="T",
         title="",
         risk_level="low",
@@ -52,6 +42,21 @@ def test_diff_and_policy(tmp_path):
         max_lines_removed=None,
         body="",
     )
+
+
+def test_diff_and_policy(tmp_path):
+    """Diff and policy checks should track size thresholds."""
+    repo = Path(tmp_path)
+    _init_repo(repo)
+    base_sha = _commit_readme(repo, "hello\n", "init")
+    head_sha = _commit_readme(repo, "hello world\nnew line\n", "update")
+
+    diff = compute_diff(base_sha, head_sha, repo_root=str(repo))
+    assert diff.changed_files == ["README.md"]
+    assert diff.total_lines == 3
+    assert diff.changed_lines["README.md"]  # non-empty
+
+    task = _basic_task()
     config = Config(max_files_changed=5, max_lines_changed=5)
     policy = evaluate_policy(task, diff, config, repo_root=str(repo))
     assert policy.passed

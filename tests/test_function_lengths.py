@@ -1,24 +1,18 @@
-import subprocess
 from pathlib import Path
 
 from governor.config import Config
 from governor.diff import compute_diff
 from governor.policy import evaluate_policy
 from governor.tasks import Task
-
-
-def _git(cmd: str, cwd: Path) -> str:
-    result = subprocess.run(cmd, cwd=cwd, shell=True, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr)
-    return result.stdout.strip()
+from tests.helpers import run_git
 
 
 def _make_repo_with_long_func(tmp_path: Path) -> tuple[Path, str, str]:
+    """Create a repo with a long function to trigger the policy."""
     repo = tmp_path
-    _git("git init", repo)
-    _git("git config user.email test@example.com", repo)
-    _git("git config user.name Tester", repo)
+    run_git("git init", repo)
+    run_git("git config user.email test@example.com", repo)
+    run_git("git config user.name Tester", repo)
 
     target = repo / "mod.py"
     target.write_text(
@@ -29,9 +23,9 @@ def short():
 
 """
     )
-    _git("git add mod.py", repo)
-    _git("git commit -m init", repo)
-    base = _git("git rev-parse HEAD", repo)
+    run_git("git add mod.py", repo)
+    run_git("git commit -m init", repo)
+    base = run_git("git rev-parse HEAD", repo)
 
     # Add a long function (80 lines)
     body = "\n".join(["    pass" for _ in range(80)])
@@ -45,13 +39,14 @@ def long_func():
 {body}
 """
     )
-    _git("git add mod.py", repo)
-    _git("git commit -m 'add long'", repo)
-    head = _git("git rev-parse HEAD", repo)
+    run_git("git add mod.py", repo)
+    run_git("git commit -m 'add long'", repo)
+    head = run_git("git rev-parse HEAD", repo)
     return repo, base, head
 
 
 def test_function_length_policy(tmp_path):
+    """Long functions should fail the length policy."""
     repo, base, head = _make_repo_with_long_func(tmp_path)
     diff = compute_diff(base, head, repo_root=str(repo))
     task = Task(

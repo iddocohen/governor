@@ -46,10 +46,13 @@ def _run_cmd(cmd: list[str]) -> int:
     return proc.returncode
 
 
-def _merge_settings(base: dict, override: dict | None) -> dict:
+def _merge_settings(base: dict | None, override: dict | None) -> dict:
     """Merge override settings into base settings."""
-    merged = dict(base or {})
-    merged.update(override or {})
+    merged: dict = {}
+    if base:
+        merged.update(base)
+    if override:
+        merged.update(override)
     return merged
 
 
@@ -57,14 +60,19 @@ def _task_settings(task_id: str | None, config) -> dict:
     """Return merged task settings for a task id."""
     if not task_id:
         return {}
-    tasks = config.tasks or {}
+    tasks = config.tasks if config.tasks is not None else {}
     if task_id not in tasks:
         return {}
-    spec = dict(tasks.get(task_id) or {})
-    merged = dict(config.task_defaults or {})
+    spec = tasks.get(task_id)
+    spec = dict(spec) if spec else {}
+    merged = config.task_defaults if config.task_defaults is not None else {}
+    merged = dict(merged)
     risk_profile = spec.get("risk_profile")
     if risk_profile:
-        merged.update((config.risk_profiles or {}).get(risk_profile, {}))
+        profiles = config.risk_profiles if config.risk_profiles is not None else {}
+        profile = profiles.get(risk_profile)
+        if profile:
+            merged.update(profile)
     merged.update(spec)
     return merged
 
