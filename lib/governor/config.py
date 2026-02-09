@@ -23,6 +23,12 @@ class Config:
     unused_function_severity: str = "fail"
     detect_unused_files: bool = False
     unused_file_severity: str = "fail"
+    detect_duplicate_files: bool = False
+    duplicate_file_severity: str = "fail"
+    detect_duplicate_functions: bool = False
+    duplicate_function_severity: str = "fail"
+    detect_duplicate_folders: bool = False
+    duplicate_folder_severity: str = "fail"
     gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
@@ -30,6 +36,9 @@ class Config:
             "tests": "pytest",
         }
     )
+    task_defaults: dict[str, Any] = dataclasses.field(default_factory=dict)
+    risk_profiles: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    tasks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Config:
@@ -54,6 +63,9 @@ class Config:
         comment_ratio, comment_sev = _parse_value("min_comment_ratio", None, "fail")
         unused_fn, unused_fn_sev = _parse_value("detect_unused_functions", False, "fail")
         unused_file, unused_file_sev = _parse_value("detect_unused_files", False, "fail")
+        dup_files, dup_files_sev = _parse_value("detect_duplicate_files", False, "fail")
+        dup_funcs, dup_funcs_sev = _parse_value("detect_duplicate_functions", False, "fail")
+        dup_folders, dup_folders_sev = _parse_value("detect_duplicate_folders", False, "fail")
 
         return cls(
             schema_version=int(data.get("schema_version", 1)),
@@ -70,7 +82,16 @@ class Config:
             unused_function_severity=unused_fn_sev,
             detect_unused_files=bool(unused_file),
             unused_file_severity=unused_file_sev,
+            detect_duplicate_files=bool(dup_files),
+            duplicate_file_severity=dup_files_sev,
+            detect_duplicate_functions=bool(dup_funcs),
+            duplicate_function_severity=dup_funcs_sev,
+            detect_duplicate_folders=bool(dup_folders),
+            duplicate_folder_severity=dup_folders_sev,
             gates=dict(data.get("gates", {})) or cls().gates,
+            task_defaults=dict(data.get("task_defaults", {})),
+            risk_profiles=dict(data.get("risk_profiles", {})),
+            tasks=dict(data.get("tasks", {})),
         )
 
 

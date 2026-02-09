@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import hashlib
 import os
+import subprocess
+from pathlib import Path
 
 from .config import Config
 from .diff import DiffResult
@@ -69,6 +72,9 @@ def evaluate_policy(
     _append_comment_ratio(task, diff, config, repo_root, reasons, warnings)
     _append_unused_functions(diff, config, repo_root, reasons, warnings)
     _append_unused_files(diff, config, repo_root, reasons, warnings)
+    _append_duplicate_files(diff, config, repo_root, reasons, warnings)
+    _append_duplicate_functions(diff, config, repo_root, reasons, warnings)
+    _append_duplicate_folders(diff, config, repo_root, reasons, warnings)
 
     return PolicyResult(passed=len(reasons) == 0, reasons=reasons, warnings=warnings)
 
@@ -281,3 +287,209 @@ def _is_file_unused(stem: str, file_path: str, repo_root: str) -> bool:
             if count > 1:
                 return False
     return True
+
+
+_IGNORE_DIRS = {".git", ".venv", ".governor", "__pycache__", ".pytest_cache", ".ruff_cache"}
+
+
+def _list_tracked_files(repo_root: str) -> list[str]:
+    """List tracked files in the repo using git, with a filesystem fallback."""
+    proc = subprocess.run(
+        ["git", "ls-files"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        return sorted([line.strip() for line in proc.stdout.splitlines() if line.strip()])
+    files: list[str] = []
+    for root, dirs, filenames in os.walk(repo_root):
+        dirs[:] = [d for d in dirs if d not in _IGNORE_DIRS]
+        for fname in filenames:
+            full = os.path.join(root, fname)
+            files.append(os.path.relpath(full, repo_root))
+    return sorted(files)
+
+
+def _hash_file(path: str) -> str:
+    """Compute a SHA-256 hash for a file."""
+    hasher = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8192), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _file_hashes(files: list[str], repo_root: str) -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    for rel in sorted(set(files)):
+        full = os.path.join(repo_root, rel)
+        if not os.path.isfile(full):
+            continue
+        try:
+            hashes[rel] = _hash_file(full)
+        except FileNotFoundError:
+            continue
+    return hashes
+
+
+def _append_duplicate_files(
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Detect duplicate file contents in changed files."""
+    if not config.detect_duplicate_files or not diff.changed_files:
+        return
+    tracked = _list_tracked_files(repo_root)
+    hashes = _file_hashes(tracked, repo_root)
+    by_hash: dict[str, list[str]] = {}
+    for path, digest in hashes.items():
+        by_hash.setdefault(digest, []).append(path)
+    for digest in by_hash:
+        by_hash[digest].sort()
+    findings: list[str] = []
+    for path in sorted(set(diff.changed_files)):
+        digest = hashes.get(path)
+        if not digest:
+            continue
+        dupes = [p for p in by_hash.get(digest, []) if p != path]
+        if dupes:
+            findings.append(f"Duplicate file content: {path} matches {dupes[0]}")
+    _append_with_severity(findings, errors, warnings, config.duplicate_file_severity)
+
+
+def _function_fingerprint(node: ast.AST) -> str:
+    """Create a normalized fingerprint for a function body."""
+    if isinstance(node, ast.AsyncFunctionDef):
+        cls = ast.AsyncFunctionDef
+    else:
+        cls = ast.FunctionDef
+    kwargs = {
+        "name": "<fn>",
+        "args": node.args,
+        "body": node.body,
+        "decorator_list": node.decorator_list,
+        "returns": node.returns,
+        "type_comment": getattr(node, "type_comment", None),
+    }
+    if hasattr(node, "type_params"):
+        kwargs["type_params"] = node.type_params
+    normalized = cls(**kwargs)
+    return ast.dump(normalized, include_attributes=False)
+
+
+def _collect_functions(files: list[str], repo_root: str) -> list[tuple[str, str, str, int]]:
+    functions: list[tuple[str, str, str, int]] = []
+    for path in sorted(set(files)):
+        if not path.endswith(".py"):
+            continue
+        full = os.path.join(repo_root, path)
+        try:
+            with open(full, encoding="utf-8") as f:
+                source = f.read()
+            tree = ast.parse(source, filename=path)
+        except (FileNotFoundError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                functions.append(
+                    (
+                        _function_fingerprint(node),
+                        path,
+                        node.name,
+                        int(getattr(node, "lineno", 0)),
+                    )
+                )
+    return functions
+
+
+def _append_duplicate_functions(
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Detect duplicate function bodies for changed Python files."""
+    if not config.detect_duplicate_functions or not diff.changed_files:
+        return
+    tracked = _list_tracked_files(repo_root)
+    all_funcs = _collect_functions(tracked, repo_root)
+    by_fingerprint: dict[str, list[tuple[str, str, int]]] = {}
+    for fingerprint, path, name, lineno in all_funcs:
+        by_fingerprint.setdefault(fingerprint, []).append((path, name, lineno))
+    for fingerprint in by_fingerprint:
+        by_fingerprint[fingerprint].sort()
+
+    changed = {p for p in diff.changed_files if p.endswith(".py")}
+    findings: list[str] = []
+    for fingerprint, path, name, lineno in all_funcs:
+        if path not in changed:
+            continue
+        candidates = [
+            item for item in by_fingerprint.get(fingerprint, []) if item != (path, name, lineno)
+        ]
+        if candidates:
+            other_path, other_name, _other_lineno = candidates[0]
+            findings.append(
+                f"Duplicate function body: {path}::{name} matches {other_path}::{other_name}"
+            )
+    _append_with_severity(findings, errors, warnings, config.duplicate_function_severity)
+
+
+def _directory_hashes(file_hashes: dict[str, str]) -> dict[str, str]:
+    dir_entries: dict[str, list[tuple[str, str]]] = {}
+    for file_path, digest in file_hashes.items():
+        parts = Path(file_path).parts
+        for i in range(1, len(parts)):
+            dir_path = os.path.join(*parts[:i])
+            rel_path = os.path.join(*parts[i:])
+            dir_entries.setdefault(dir_path, []).append((rel_path, digest))
+    dir_hashes: dict[str, str] = {}
+    for dir_path, entries in dir_entries.items():
+        hasher = hashlib.sha256()
+        for rel_path, digest in sorted(entries):
+            hasher.update(rel_path.encode("utf-8"))
+            hasher.update(b"\0")
+            hasher.update(digest.encode("utf-8"))
+            hasher.update(b"\n")
+        dir_hashes[dir_path] = hasher.hexdigest()
+    return dir_hashes
+
+
+def _changed_dirs(paths: list[str]) -> set[str]:
+    dirs: set[str] = set()
+    for path in paths:
+        parts = Path(path).parts
+        for i in range(1, len(parts)):
+            dirs.add(os.path.join(*parts[:i]))
+    return dirs
+
+
+def _append_duplicate_folders(
+    diff: DiffResult,
+    config: Config,
+    repo_root: str,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Detect duplicate folder contents for changed directories."""
+    if not config.detect_duplicate_folders or not diff.changed_files:
+        return
+    tracked = _list_tracked_files(repo_root)
+    file_hashes = _file_hashes(tracked, repo_root)
+    dir_hashes = _directory_hashes(file_hashes)
+    findings: list[str] = []
+    for dir_path in sorted(_changed_dirs(diff.changed_files)):
+        digest = dir_hashes.get(dir_path)
+        if not digest:
+            continue
+        dupes = [p for p, h in dir_hashes.items() if h == digest and p != dir_path]
+        if dupes:
+            dupes.sort()
+            findings.append(f"Duplicate folder content: {dir_path} matches {dupes[0]}")
+    _append_with_severity(findings, errors, warnings, config.duplicate_folder_severity)

@@ -31,6 +31,9 @@ line-length = 100
 select = ["E", "F", "I", "B", "UP", "C4"]
 ignore = []
 
+[tool.ruff.isort]
+known-first-party = ["governor"]
+
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]

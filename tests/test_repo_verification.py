@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import os
+import warnings
+from pathlib import Path
+
+import yaml
+
+from governor.config import load_config
+from governor.outputs import OUTPUTS_PATH
+from governor.tasks import load_task_from_registry
+
+REQUIRED_AGENT_SECTIONS = [
+    "Simplicity Rubric",
+    "Testing Rules",
+    "Documentation Rules",
+    "Evidence Rules",
+    "PR Review Checklist",
+]
+
+
+def test_agent_md_sections_present():
+    """agent.md must include the required governance sections."""
+    path = Path("agent.md")
+    assert path.exists(), "agent.md missing"
+    text = path.read_text(encoding="utf-8")
+    missing = [section for section in REQUIRED_AGENT_SECTIONS if section not in text]
+    assert not missing, f"agent.md missing sections: {', '.join(missing)}"
+
+
+def test_self_govern_task_registry():
+    """SELF-GOVERN must be defined in governor.yaml and load from registry."""
+    config = load_config()
+    assert "SELF-GOVERN" in (config.tasks or {}), "SELF-GOVERN missing from task registry"
+    task = load_task_from_registry("SELF-GOVERN", config, repo_root=".")
+    assert task.task_id == "SELF-GOVERN"
+    assert task.title
+    assert task.risk_level
+    assert isinstance(task.allowed_paths, list)
+    assert isinstance(task.required_gates, list)
+    assert isinstance(task.acceptance_criteria, list)
+    body_path = (config.tasks or {}).get("SELF-GOVERN", {}).get("body_path")
+    assert body_path, "SELF-GOVERN missing body_path"
+    body_text = Path(body_path).read_text(encoding="utf-8")
+    assert body_text.strip(), "SELF-GOVERN body is empty"
+    assert not body_text.startswith("---\n"), "Task body must not include front matter"
+
+
+def test_output_store_default_path():
+    """Output store path must remain the standard location."""
+    assert OUTPUTS_PATH == os.path.join(".governor", "outputs.json")
+
+
+def test_required_gates_configured():
+    """Config must include black, ruff, and pytest gates."""
+    config = load_config()
+    assert "format" in config.gates
+    assert "black" in config.gates["format"]
+    assert "lint" in config.gates
+    assert "ruff" in config.gates["lint"]
+    assert "tests" in config.gates
+    assert "pytest" in config.gates["tests"]
+
+
+def _load_workflow(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def _extract_on(data: dict) -> dict | list | str:
+    if "on" in data:
+        return data["on"]
+    if True in data:  # YAML 1.1 treats "on" as True
+        return data[True]
+    return {}
+
+
+def _has_pr_trigger(on_section: dict | list | str) -> bool:
+    if isinstance(on_section, str):
+        return on_section == "pull_request"
+    if isinstance(on_section, list):
+        return "pull_request" in on_section
+    if isinstance(on_section, dict):
+        return "pull_request" in on_section
+    return False
+
+
+def _job_has_governor_run(job: dict) -> bool:
+    for step in job.get("steps", []):
+        if "run" in step and "governor.run" in step["run"]:
+            return True
+    return False
+
+
+def _normalize_paths(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v) for v in value if v]
+    if isinstance(value, str):
+        return [line.strip() for line in value.splitlines() if line.strip()]
+    return [str(value)]
+
+
+def _has_evidence_upload(steps: list[dict]) -> bool:
+    has_evidence = False
+    has_outputs = False
+    for step in steps:
+        uses = str(step.get("uses", ""))
+        if not uses.endswith("upload-artifact@v4"):
+            continue
+        paths = _normalize_paths((step.get("with") or {}).get("path"))
+        if any(".governor/evidence" in p for p in paths):
+            has_evidence = True
+        if any(".governor/outputs.json" in p for p in paths):
+            has_outputs = True
+    return has_evidence and has_outputs
+
+
+def _has_base_head_inputs(governor_cmd: str, job: dict) -> bool:
+    if "--base-sha" in governor_cmd and "--head-sha" in governor_cmd:
+        return True
+    env = {}
+    env.update(job.get("env", {}))
+    for step in job.get("steps", []):
+        env.update(step.get("env", {}))
+    return "GITHUB_BASE_SHA" in env and "GITHUB_HEAD_SHA" in env
+
+
+def _has_self_govern_task(governor_cmd: str, run_cmds: list[str]) -> bool:
+    if "SELF-GOVERN" in governor_cmd:
+        return True
+    for cmd in run_cmds:
+        if "governor.autodiscover" in cmd and "--default-task" in cmd:
+            if "tasks/SELF-GOVERN.md" in cmd:
+                return True
+    return False
+
+
+def _warn_if_missing_env(job: dict, wf_path: Path) -> None:
+    env = job.get("env", {})
+    expected = {
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC",
+        "LC_ALL": "C.UTF-8",
+    }
+    for var, expected_value in expected.items():
+        if env.get(var) != expected_value:
+            warnings.warn(
+                f"{wf_path} governor job missing determinism env {var}={expected_value}",
+                stacklevel=2,
+            )
+
+
+def test_governor_workflow_dogfoods_and_uploads():
+    """CI workflow should self-govern and upload evidence artifacts."""
+    wf_dir = Path(".github/workflows")
+    assert wf_dir.exists(), ".github/workflows missing"
+    workflows = sorted(list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml")))
+    assert workflows, "No workflow files found"
+
+    found = False
+    for wf_path in workflows:
+        data = _load_workflow(wf_path)
+        on_section = _extract_on(data)
+        if not _has_pr_trigger(on_section):
+            continue
+        jobs = data.get("jobs", {})
+        if not jobs:
+            continue
+        job_name = "governor" if "governor" in jobs else None
+        if job_name is None:
+            for name, job in jobs.items():
+                if _job_has_governor_run(job):
+                    job_name = name
+                    break
+        if job_name is None:
+            continue
+        if job_name != "governor":
+            warnings.warn(
+                f"{wf_path} uses job '{job_name}' instead of 'governor'",
+                stacklevel=2,
+            )
+        job = jobs[job_name]
+        assert not job.get("continue-on-error"), "governor job must not continue-on-error"
+
+        steps = job.get("steps", [])
+        run_cmds = [step.get("run", "") for step in steps if "run" in step]
+        governor_cmd = next((cmd for cmd in run_cmds if "governor.run" in cmd), "")
+        assert governor_cmd, f"{wf_path} governor job missing governor.run step"
+        assert _has_base_head_inputs(
+            governor_cmd, job
+        ), f"{wf_path} governor run missing base/head SHA inputs"
+        assert _has_self_govern_task(
+            governor_cmd, run_cmds
+        ), f"{wf_path} governor run missing SELF-GOVERN task selection"
+        assert _has_evidence_upload(steps), f"{wf_path} missing evidence upload step"
+        _warn_if_missing_env(job, wf_path)
+
+        found = True
+        break
+
+    assert found, "No pull_request workflow running Governor found"

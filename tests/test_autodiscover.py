@@ -2,6 +2,7 @@
 
 
 import pytest
+
 from governor.autodiscover import parse_comment, parse_labels, resolve_task_path
 
 

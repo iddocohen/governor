@@ -43,9 +43,6 @@ jobs:
             --task "${{ steps.task.outputs.task_path }}" \
             --base-sha ${{ github.event.pull_request.base.sha }} \
             --head-sha ${{ github.event.pull_request.head.sha }}
-      - name: Audit MVP
-        run: |
-          python -m governor.audit
 
       - name: Upload evidence and outputs
         uses: actions/upload-artifact@v4

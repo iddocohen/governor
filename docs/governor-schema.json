@@ -47,12 +47,104 @@
       ]
     },
     "unused_file_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "detect_duplicate_files": {
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "object", "properties": {
+          "value": { "type": "boolean" },
+          "severity": { "type": "string", "enum": ["warn", "fail"] }
+        }, "required": ["value"], "additionalProperties": false }
+      ]
+    },
+    "duplicate_file_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "detect_duplicate_functions": {
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "object", "properties": {
+          "value": { "type": "boolean" },
+          "severity": { "type": "string", "enum": ["warn", "fail"] }
+        }, "required": ["value"], "additionalProperties": false }
+      ]
+    },
+    "duplicate_function_severity": { "type": "string", "enum": ["warn", "fail"] },
+    "detect_duplicate_folders": {
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "object", "properties": {
+          "value": { "type": "boolean" },
+          "severity": { "type": "string", "enum": ["warn", "fail"] }
+        }, "required": ["value"], "additionalProperties": false }
+      ]
+    },
+    "duplicate_folder_severity": { "type": "string", "enum": ["warn", "fail"] },
     "gates": {
       "type": "object",
       "additionalProperties": { "type": "string" },
       "description": "Mapping of gate name to shell command"
+    },
+    "task_defaults": { "$ref": "#/$defs/taskDefaults" },
+    "risk_profiles": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/taskProfile" }
+    },
+    "tasks": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/taskSpec" }
     }
   },
   "required": ["schema_version", "max_files_changed", "max_lines_changed", "gates"],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "stringArray": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "taskDefaults": {
+      "type": "object",
+      "properties": {
+        "risk_level": { "type": "string" },
+        "allowed_paths": { "$ref": "#/$defs/stringArray" },
+        "forbidden_paths": { "$ref": "#/$defs/stringArray" },
+        "required_gates": { "$ref": "#/$defs/stringArray" },
+        "optional_gates": { "$ref": "#/$defs/stringArray" },
+        "acceptance_criteria": { "$ref": "#/$defs/stringArray" },
+        "outputs": { "type": "object" },
+        "max_function_lines": { "type": ["integer", "null"], "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "taskProfile": {
+      "type": "object",
+      "properties": {
+        "risk_level": { "type": "string" },
+        "allowed_paths": { "$ref": "#/$defs/stringArray" },
+        "forbidden_paths": { "$ref": "#/$defs/stringArray" },
+        "required_gates": { "$ref": "#/$defs/stringArray" },
+        "optional_gates": { "$ref": "#/$defs/stringArray" },
+        "acceptance_criteria": { "$ref": "#/$defs/stringArray" },
+        "outputs": { "type": "object" },
+        "max_function_lines": { "type": ["integer", "null"], "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "taskSpec": {
+      "type": "object",
+      "properties": {
+        "task_id": { "type": "string" },
+        "title": { "type": "string" },
+        "risk_profile": { "type": "string" },
+        "risk_level": { "type": "string" },
+        "allowed_paths": { "$ref": "#/$defs/stringArray" },
+        "forbidden_paths": { "$ref": "#/$defs/stringArray" },
+        "required_gates": { "$ref": "#/$defs/stringArray" },
+        "optional_gates": { "$ref": "#/$defs/stringArray" },
+        "acceptance_criteria": { "$ref": "#/$defs/stringArray" },
+        "outputs": { "type": "object" },
+        "max_function_lines": { "type": ["integer", "null"], "minimum": 1 },
+        "body": { "type": "string" },
+        "body_path": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
 }

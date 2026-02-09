@@ -1,6 +1,6 @@
 # Autodiscovery reconnaissance (Feb 8, 2026)
 
-- Tasks live under `tasks/` as Markdown with YAML front matter (e.g., `tasks/SELF-GOVERN.md`).
+- Tasks are registered in `governor.yaml` under `tasks:`; body text can live in `tasks/*.md`.
 - Governor CLI flags in use: `--task`, `--base-sha`, `--head-sha`, `--repo-root` (defaults to `.`), plus `--render-only`.
 - Evidence path: `.governor/evidence/<task>.<run>.json`; outputs/context path: `.governor/outputs.json`.
 - GitHub Actions workflow: `.github/workflows/governor.yml`, job name `governor`, runs on `pull_request` and uploads evidence + outputs artifacts.

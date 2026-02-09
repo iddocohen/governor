@@ -7,6 +7,9 @@ def test_parses_severity_dicts():
         "min_comment_ratio": {"value": 0.2, "severity": "fail"},
         "detect_unused_functions": {"value": True},
         "detect_unused_files": {"value": False, "severity": "warn"},
+        "detect_duplicate_files": {"value": True, "severity": "warn"},
+        "detect_duplicate_functions": {"value": True},
+        "detect_duplicate_folders": {"value": False, "severity": "fail"},
     }
     cfg = Config.from_dict(data)
     assert cfg.docstring_required is True
@@ -18,3 +21,9 @@ def test_parses_severity_dicts():
     assert cfg.unused_function_severity == "fail"
     assert cfg.detect_unused_files is False
     assert cfg.unused_file_severity == "warn"
+    assert cfg.detect_duplicate_files is True
+    assert cfg.duplicate_file_severity == "warn"
+    assert cfg.detect_duplicate_functions is True
+    assert cfg.duplicate_function_severity == "fail"
+    assert cfg.detect_duplicate_folders is False
+    assert cfg.duplicate_folder_severity == "fail"

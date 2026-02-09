@@ -8,6 +8,7 @@ A minimal, deterministic validator for GitHub pull requests. The Governor evalua
 - Optional max-function-length enforcement (AST-based, scoped to changed lines only).
 - Docstring required and comment-ratio checks (configurable severity: fail or warn).
 - Optional unused detection: functions and files can be flagged with warn/fail severity.
+- Duplicate detection for files, functions, and folders (exact-structure match).
 - Gate runner for black, ruff, pytest (and optional extra gates).
 - Evidence bundle per run: `.governor/evidence/<task>.<run>.json` with commands, results, environment, and rendering events.
 - Output store at `.governor/outputs.json` with schema_version and per-task data.
@@ -40,8 +41,15 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - `min_comment_ratio`: optional minimum comment-to-code ratio per changed file (supports severity).
 - `detect_unused_functions`: flag functions defined but never referenced in repo (heuristic; supports severity).
 - `detect_unused_files`: flag changed Python files whose stem is unused elsewhere (heuristic; supports severity).
+- `detect_duplicate_files`: flag changed files with identical content to another tracked file.
+- `detect_duplicate_functions`: flag changed Python functions with identical AST structure to another function.
+- `detect_duplicate_folders`: flag changed folders whose full contents match another folder.
 - `gates`: command strings for format/lint/tests (order matters).
-- Optional gates: add `optional_gates` in task front matter; failures become warnings only.
+- Optional gates: add `optional_gates` in the task registry; failures become warnings only.
+
+## Task registry (governor.yaml)
+- Tasks are defined under `tasks:` in `governor.yaml` and can reuse `task_defaults` and `risk_profiles`.
+- Task bodies can be inline (`body: |`) or stored in a separate Markdown file referenced by `body_path`.
 
 Config schema: see `docs/governor-schema.json` (JSON Schema 2020-12). Keep this in sync whenever you add/change config fields.
 
@@ -63,7 +71,7 @@ It uploads `.governor/evidence/*.json` and `.governor/outputs.json` as artifacts
 
 ### Task autodiscovery (PR labels)
 - Apply a label `govern:TASK-123` to the pull request. The workflow will pick the lexicographically smallest matching label if multiple are present and run `tasks/TASK-123.md`.
-- If no govern label is present, the workflow falls back to `tasks/SELF-GOVERN.md` (existing behaviour preserved).
+- If no govern label is present, the workflow falls back to the `SELF-GOVERN` registry entry with body at `tasks/SELF-GOVERN.md`.
 
 ### Slash command triggering (PR comments)
 - Comment on the PR: `/govern TASK-123` (also accepts `/govern tasks/TASK-123.md`).

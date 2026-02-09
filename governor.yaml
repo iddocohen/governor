@@ -12,6 +12,15 @@ detect_unused_functions: false
 unused_function_severity: fail
 detect_unused_files: false
 unused_file_severity: fail
+detect_duplicate_files:
+  value: true
+  severity: fail
+detect_duplicate_functions:
+  value: true
+  severity: fail
+detect_duplicate_folders:
+  value: true
+  severity: fail
 # Gates are run in order
 # Each gate should be a shell command string
 # Defaults can be overridden per task
@@ -25,3 +34,76 @@ gates:
   docstrings: "python -m governor.quality_gate --gate docstrings"
   complexity: "python -m governor.quality_gate --gate complexity"
   coverage: "pytest --cov=lib --cov=tests --cov-fail-under=70"
+
+task_defaults:
+  risk_level: medium
+  allowed_paths:
+    - lib/
+    - tests/
+    - tasks/
+    - docs/
+    - README.md
+    - agent.md
+    - pyproject.toml
+    - requirements-dev.txt
+    - .github/workflows/
+    - governor.yaml
+    - .gitignore
+  forbidden_paths: []
+  required_gates:
+    - format
+    - lint
+    - tests
+    - ruff_strict
+    - docstrings
+    - complexity
+    - coverage
+  optional_gates: []
+  acceptance_criteria: []
+  outputs: {}
+
+risk_profiles:
+  low:
+    risk_level: low
+    required_gates:
+      - format
+      - lint
+      - tests
+  medium:
+    risk_level: medium
+    required_gates:
+      - format
+      - lint
+      - tests
+      - ruff_strict
+      - docstrings
+      - complexity
+  high:
+    risk_level: high
+    required_gates:
+      - format
+      - lint
+      - tests
+      - ruff_strict
+      - docstrings
+      - complexity
+      - coverage
+
+tasks:
+  SELF-GOVERN:
+    title: Self-Govern the Governor repository
+    risk_profile: medium
+    required_gates:
+      - format
+      - lint
+      - tests
+      - ruff_strict
+      - docstrings
+      - complexity
+      - coverage
+    acceptance_criteria:
+      - Governor runs in CI and produces evidence
+      - New logic has tests
+      - Docs updated
+      - Variable interpolation works and is documented
+    body_path: tasks/SELF-GOVERN.md

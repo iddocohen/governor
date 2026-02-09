@@ -6,12 +6,11 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
 
 import yaml
 
 from .render import TemplateError, render_template
-from .tasks import load_task, TaskParseError
+from .tasks import TaskParseError, load_task
 
 REQUIRED_AGENT_SECTIONS = [
     "Simplicity Rubric",
@@ -65,8 +64,8 @@ def check_task(task_path: Path) -> CheckResult:
     return _status_pass("tasks/SELF-GOVERN.md", "Front matter ok")
 
 
-def check_workflow(path: Path) -> List[CheckResult]:
-    results: List[CheckResult] = []
+def check_workflow(path: Path) -> list[CheckResult]:
+    results: list[CheckResult] = []
     if not path.exists():
         return [_status_fail("workflow", f"Workflow missing: {path}")]
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -125,9 +124,9 @@ def check_workflow(path: Path) -> List[CheckResult]:
     return results
 
 
-def check_renderer() -> List[CheckResult]:
+def check_renderer() -> list[CheckResult]:
     ctx = {"outputs": {"TASK": {"val": "Hello"}}}
-    results: List[CheckResult] = []
+    results: list[CheckResult] = []
     rendered, _ = render_template("{{ outputs['TASK'].val }}", ctx)
     if rendered == "Hello":
         results.append(_status_pass("render:basic", "basic substitution works"))
@@ -151,8 +150,8 @@ def check_renderer() -> List[CheckResult]:
     return results
 
 
-def check_paths() -> List[CheckResult]:
-    results: List[CheckResult] = []
+def check_paths() -> list[CheckResult]:
+    results: list[CheckResult] = []
     evidence_dir = Path(".governor/evidence")
     outputs_file = Path(".governor/outputs.json")
     results.append(

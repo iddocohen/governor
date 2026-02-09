@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import yaml
 
 from governor import audit
@@ -51,7 +49,11 @@ def test_workflow_check_detects_job(tmp_path):
                 "steps": [
                     {"uses": "actions/setup-python@v5", "with": {"python-version": "3.11.7"}},
                     {
-                        "run": "python -m governor.run --base-sha ${{ github.event.pull_request.base.sha }} --head-sha ${{ github.event.pull_request.head.sha }}"
+                        "run": (
+                            "python -m governor.run "
+                            "--base-sha ${{ github.event.pull_request.base.sha }} "
+                            "--head-sha ${{ github.event.pull_request.head.sha }}"
+                        )
                     },
                     {
                         "uses": "actions/upload-artifact@v4",

@@ -13,7 +13,7 @@ from .gates import run_gates
 from .outputs import OutputStore
 from .policy import evaluate_policy
 from .render import TemplateError, render_template
-from .tasks import TaskParseError, load_task
+from .tasks import TaskParseError, load_task_for_path
 
 
 class GovernorError(RuntimeError):
@@ -93,10 +93,10 @@ def _render_outputs(task, context, render_events) -> dict[str, Any]:
     return rendered_outputs
 
 
-def _prepare_run(task_path: str):
-    """Load task/config/outputs and prepare render context."""
-    task = load_task(task_path)
+def _prepare_run(task_path: str, repo_root: str):
+    """Load config/task/outputs and prepare render context."""
     config = load_config()
+    task = load_task_for_path(task_path, config, repo_root=repo_root)
     outputs = OutputStore.load()
     run_id = new_run_id()
     render_events: list[dict[str, Any]] = []
@@ -129,7 +129,7 @@ def run_governor(
 ) -> int:
     """Run Governor end-to-end for a task."""
     try:
-        task, config, outputs, run_id, render_events, context = _prepare_run(task_path)
+        task, config, outputs, run_id, render_events, context = _prepare_run(task_path, repo_root)
 
         _render_texts([task.body], context, render_events)
         _render_texts(task.acceptance_criteria, context, render_events)
