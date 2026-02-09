@@ -1,149 +1,99 @@
-schema_version: 1
-max_files_changed: 25
-max_lines_changed: 800
-max_lines_added: 600
-max_lines_removed: 600
-# Optional function length limit (lines); set to 50 for Governor itself
-max_function_lines: 50
-evidence_retention:
-  enabled: true
-  max_total: 200
-  max_per_task: 50
-public_api:
-  require_docstring: true
-  require_type_hints: true
-  require_tests: true
-  include_tests: false
-slop_diff_heuristics:
-  forbid_todos: true
-  forbid_debug_prints: true
-  forbid_commented_code: true
-  duplicate_block_min_lines: 4
-  duplicate_block_max_occurrences: 1
-docstring_required:
-  value: true
-  severity: fail
-min_comment_ratio:
-  value: null
-  severity: fail
-detect_unused_functions:
-  value: true
-  severity: fail
-detect_unused_files:
-  value: true
-  severity: fail
-detect_duplicate_files:
-  value: true
-  severity: fail
-detect_duplicate_functions:
-  value: true
-  severity: fail
-detect_duplicate_folders:
-  value: true
-  severity: fail
-simplicity:
-  max_function_lines: 50
-  max_branches: 8
-  max_nesting: 3
-  max_params: 5
-  max_returns: 3
-  max_bool_ops: 3
-  severity: fail
-# Gates are run in order
-# Each gate should be a shell command string
-# Defaults can be overridden per task
+schema_version: 2
 
-# By default we run format (black), lint (ruff), and tests (pytest)
-gates:
-  format: "black --check ."
-  lint: "ruff ."
-  tests: "pytest"
-  ruff_strict: "python -m governor.quality_gate --gate ruff_strict"
-  docstrings: "python -m governor.quality_gate --gate docstrings"
-  doc_public_symbols: "python -m governor.quality_gate --gate doc_public_symbols"
-  complexity: "python -m governor.quality_gate --gate complexity"
-  slop_diff_heuristics: "python -m governor.quality_gate --gate slop_diff_heuristics"
-  coverage: "pytest --cov=lib --cov=tests --cov-fail-under=70"
+profiles:
+  governor_self:
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: "UTC"
+      LC_ALL: "C.UTF-8"
 
-task_defaults:
-  risk_level: medium
-  allowed_paths:
-    - lib/
-    - tests/
-    - tasks/
-    - docs/
-    - README.md
-    - agent.md
-    - pyproject.toml
-    - requirements-dev.txt
-    - .github/workflows/
-    - governor.yaml
-    - .gitignore
-  forbidden_paths: []
-  required_gates:
-    - format
-    - lint
-    - tests
-    - ruff_strict
-    - docstrings
-    - doc_public_symbols
-    - complexity
-    - slop_diff_heuristics
-    - coverage
-  optional_gates: []
-  acceptance_criteria: []
-  outputs: {}
+    policies:
+      diff_budgets:
+        max_files_changed: 25
+        max_lines_changed: 800
+        max_lines_added: 600
+        max_lines_removed: 600
 
-risk_profiles:
-  low:
-    risk_level: low
-    required_gates:
-      - format
-      - lint
-      - tests
-      - doc_public_symbols
-      - slop_diff_heuristics
-  medium:
-    risk_level: medium
-    required_gates:
-      - format
-      - lint
-      - tests
-      - ruff_strict
-      - docstrings
-      - doc_public_symbols
-      - complexity
-      - slop_diff_heuristics
-  high:
-    risk_level: high
-    required_gates:
-      - format
-      - lint
-      - tests
-      - ruff_strict
-      - docstrings
-      - doc_public_symbols
-      - complexity
-      - slop_diff_heuristics
-      - coverage
+      simplicity:
+        max_function_lines: 50
+        max_branches: 8
+        max_nesting: 3
+        max_params: 5
+        max_returns: 3
+        max_bool_ops: 3
+        severity: "fail"
 
-tasks:
-  SELF-GOVERN:
-    title: Self-Govern the Governor repository
-    risk_profile: medium
-    required_gates:
-      - format
-      - lint
-      - tests
-      - ruff_strict
-      - docstrings
-      - doc_public_symbols
-      - complexity
-      - slop_diff_heuristics
-      - coverage
-    acceptance_criteria:
-      - Governor runs in CI and produces evidence
-      - New logic has tests
-      - Docs updated
-      - Variable interpolation works and is documented
-    body_path: tasks/SELF-GOVERN.md
+      evidence_retention:
+        enabled: true
+        max_total: 200
+        max_per_task: 50
+
+      public_api:
+        require_docstring: true
+        require_type_hints: true
+        require_tests: true
+        include_tests: false
+
+      slop_diff:
+        forbid_todos: true
+        forbid_debug_prints: true
+        forbid_commented_code: true
+        duplicate_block_min_lines: 4
+        duplicate_block_max_occurrences: 1
+
+      docs_policy:
+        docstring_required: true
+        min_comment_ratio: 0.0
+
+      analysis:
+        detect_unused_functions: true
+        detect_unused_files: true
+        detect_duplicate_files: true
+        detect_duplicate_functions: true
+        detect_duplicate_folders: true
+
+      template_safety:
+        forbid_tokens: ["{%", "%}", "{#", "#}"]
+        allow_filters: ["default", "lower", "upper", "replace", "tojson"]
+        undefined_vars: "error"
+
+    gates:
+      format:
+        kind: "shell"
+        cmd: "black --check ."
+
+      lint:
+        kind: "shell"
+        cmd: "ruff check ."
+
+      tests:
+        kind: "shell"
+        cmd: "pytest -q"
+
+      ruff_strict:
+        kind: "shell"
+        cmd: "ruff check ."
+
+      docstrings:
+        kind: "python"
+        cmd: "governor.gates.docstrings:run"
+
+      doc_public_symbols:
+        kind: "python"
+        cmd: "governor.gates.doc_public_symbols:run"
+
+      complexity:
+        kind: "python"
+        cmd: "governor.gates.complexity:run"
+
+      slop_diff:
+        kind: "python"
+        cmd: "governor.gates.slop_diff:run"
+
+      coverage:
+        kind: "shell"
+        cmd: "pytest -q --cov=lib --cov=tests --cov-fail-under=70"
+
+      safe_interpolation:
+        kind: "python"
+        cmd: "governor.gates.safe_interpolation:run"

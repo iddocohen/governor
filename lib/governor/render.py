@@ -18,11 +18,32 @@ class RenderEvent:
 
 
 PLACEHOLDER = re.compile(r"{{\s*(.*?)\s*}}")
+DEFAULT_FORBIDDEN = ["{%", "%}", "{#", "#}"]
+DEFAULT_FILTERS = {"default", "lower", "upper", "replace", "tojson"}
 
 
-def _validate_template(template: str) -> None:
-    if "{%" in template or "{#" in template:
-        raise TemplateError("Block tags are not supported")
+def validate_template_policy(policy: dict[str, Any]) -> tuple[bool, str]:
+    """Validate template safety policy inputs."""
+    forbid_tokens = list(policy.get("forbid_tokens") or [])
+    allow_filters = set(policy.get("allow_filters") or [])
+    undefined_vars = policy.get("undefined_vars")
+
+    if forbid_tokens != DEFAULT_FORBIDDEN:
+        return False, "template_safety.forbid_tokens does not match required defaults"
+    if allow_filters != DEFAULT_FILTERS:
+        return False, "template_safety.allow_filters does not match required defaults"
+    if undefined_vars != "error":
+        return False, "template_safety.undefined_vars must be 'error'"
+    return True, ""
+
+
+def _validate_template(template: str, policy: dict[str, Any] | None = None) -> None:
+    forbid_tokens = DEFAULT_FORBIDDEN
+    if policy and policy.get("forbid_tokens"):
+        forbid_tokens = list(policy.get("forbid_tokens") or [])
+    for token in forbid_tokens:
+        if token in template:
+            raise TemplateError("Block tags are not supported")
 
 
 def _extract_path(expr: str) -> tuple[list[str], str]:
@@ -55,9 +76,17 @@ def _extract_path(expr: str) -> tuple[list[str], str]:
 
 
 def _apply_filters(
-    value: Any, filters: list[tuple[str, list[Any]]], missing: bool
+    value: Any,
+    filters: list[tuple[str, list[Any]]],
+    missing: bool,
+    policy: dict[str, Any] | None = None,
 ) -> tuple[Any, bool]:
+    allowed = DEFAULT_FILTERS
+    if policy and policy.get("allow_filters"):
+        allowed = set(policy.get("allow_filters") or [])
     for name, args in filters:
+        if name not in allowed:
+            raise TemplateError(f"Unsupported filter: {name}")
         if name == "default":
             if not args:
                 raise TemplateError("default filter requires a value")
@@ -77,8 +106,6 @@ def _apply_filters(
             value = str(value).replace(str(args[0]), str(args[1]))
         elif name == "tojson":
             value = json.dumps(value, ensure_ascii=False)
-        else:
-            raise TemplateError(f"Unsupported filter: {name}")
     return value, missing
 
 
@@ -117,8 +144,10 @@ def _resolve(context: dict[str, Any], path: list[str]) -> tuple[Any, bool]:
     return value, missing
 
 
-def render_template(template: str, context: dict[str, Any]) -> tuple[str, RenderEvent]:
-    _validate_template(template)
+def render_template(
+    template: str, context: dict[str, Any], policy: dict[str, Any] | None = None
+) -> tuple[str, RenderEvent]:
+    _validate_template(template, policy)
     variables: list[str] = []
 
     def replacer(match: re.Match[str]) -> str:
@@ -129,7 +158,7 @@ def render_template(template: str, context: dict[str, Any]) -> tuple[str, Render
         variables.append(original)
         filters = _parse_filters(parts[1:]) if len(parts) > 1 else []
         value, missing = _resolve(context, path)
-        value, missing = _apply_filters(value, filters, missing)
+        value, missing = _apply_filters(value, filters, missing, policy)
         if missing:
             raise TemplateError("Undefined variable")
         return str(value)

@@ -2,15 +2,15 @@
 
 __all__ = [
     "config",
+    "intent",
     "tasks",
     "diff",
     "policy",
-    "gates",
-    "evidence",
-    "quality_gate",
     "render",
     "outputs",
+    "scope",
+    "slop_checks",
+    "run",
 ]
 
-__version__ = "0.1.0"
-QUALITY_GATE_MODULE = "governor.quality_gate"
+__version__ = "0.2.0"

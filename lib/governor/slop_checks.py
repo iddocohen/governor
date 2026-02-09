@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from .diff import DiffResult
-from .policy import _iter_changed_python_paths, _load_tree
 
 TODO_MARKERS = ("TODO", "FIXME", "XXX")
 COMMENTED_CODE_RE = re.compile(
@@ -35,7 +34,7 @@ def is_test_path(path: str) -> bool:
 
 def changed_python_files(diff: DiffResult) -> list[str]:
     """Return changed Python file paths."""
-    return _iter_changed_python_paths(diff)
+    return [path for path in diff.changed_files if path.endswith(".py")]
 
 
 def _read_lines(repo_root: str, path: str) -> list[str] | None:
@@ -122,24 +121,6 @@ def _collect_public_symbols(
     return symbols
 
 
-def _symbol_issues(
-    path: str,
-    symbols: list[tuple[str, ast.AST, str]],
-    require_docstring: bool,
-    require_type_hints: bool,
-) -> list[str]:
-    """Return issues for symbol docstrings and type hints."""
-    issues: list[str] = []
-    for name, node, kind in symbols:
-        if kind == "class":
-            issues.extend(_class_symbol_issues(path, name, node, require_docstring))
-            continue
-        issues.extend(
-            _function_symbol_issues(path, name, node, require_docstring, require_type_hints)
-        )
-    return issues
-
-
 def _class_symbol_issues(path: str, name: str, node: ast.AST, require_docstring: bool) -> list[str]:
     """Return issues for a public class symbol."""
     if not require_docstring:
@@ -166,6 +147,24 @@ def _function_symbol_issues(
             issues.append(
                 f"Public function missing type hints ({', '.join(missing)}): {path}::{name}"
             )
+    return issues
+
+
+def _symbol_issues(
+    path: str,
+    symbols: list[tuple[str, ast.AST, str]],
+    require_docstring: bool,
+    require_type_hints: bool,
+) -> list[str]:
+    """Return issues for symbol docstrings and type hints."""
+    issues: list[str] = []
+    for name, node, kind in symbols:
+        if kind == "class":
+            issues.extend(_class_symbol_issues(path, name, node, require_docstring))
+            continue
+        issues.extend(
+            _function_symbol_issues(path, name, node, require_docstring, require_type_hints)
+        )
     return issues
 
 
@@ -215,6 +214,16 @@ def public_symbol_issues(
         issues.append("New public symbols require tests; no files under tests/ changed.")
 
     return issues
+
+
+def _load_tree(repo_root: str, path: str) -> ast.Module | None:
+    """Load a Python file and parse it into an AST."""
+    try:
+        with open(os.path.join(repo_root, path), encoding="utf-8") as f:
+            source = f.read()
+        return ast.parse(source, filename=path)
+    except (FileNotFoundError, SyntaxError, UnicodeDecodeError):
+        return None
 
 
 def _bool_setting(settings: dict[str, Any], key: str, default: bool) -> bool:

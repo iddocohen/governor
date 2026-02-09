@@ -12,6 +12,7 @@ class DiffResult:
     total_added: int
     total_removed: int
     changed_lines: dict[str, set[int]]
+    file_stats: dict[str, tuple[int, int]]
 
     @property
     def total_lines(self) -> int:
@@ -29,6 +30,7 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResu
     changed_files: list[str] = []
     total_added = 0
     total_removed = 0
+    file_stats: dict[str, tuple[int, int]] = {}
     for line in proc.stdout.strip().splitlines():
         parts = line.split("\t")
         if len(parts) != 3:
@@ -39,11 +41,13 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResu
         total_added += added
         total_removed += removed
         changed_files.append(path)
+        file_stats[path] = (added, removed)
     return DiffResult(
         changed_files=changed_files,
         total_added=total_added,
         total_removed=total_removed,
         changed_lines=_collect_changed_lines(base_sha, head_sha, changed_files, repo_root),
+        file_stats=file_stats,
     )
 
 
