@@ -11,11 +11,14 @@ from .tasks import Task
 
 @dataclasses.dataclass
 class PolicyResult:
+    """Outcome of policy evaluation."""
+
     passed: bool
     reasons: list[str]
     warnings: list[str]
 
     def to_dict(self) -> dict:
+        """Convert PolicyResult to serializable dict."""
         return {"passed": self.passed, "reasons": self.reasons, "warnings": self.warnings}
 
 
@@ -34,6 +37,7 @@ def _matches_forbidden(path: str, forbidden: list[str]) -> bool:
 def evaluate_policy(
     task: Task, diff: DiffResult, config: Config, repo_root: str = "."
 ) -> PolicyResult:
+    """Evaluate policy and return pass/fail with reasons and warnings."""
     reasons: list[str] = []
     warnings: list[str] = []
     effective_max_fn = (
@@ -164,25 +168,32 @@ def _append_comment_ratio(
                 source = f.read()
         except FileNotFoundError:
             continue
-        comment_lines = 0
-        code_lines = 0
-        try:
-            import tokenize
-            from io import StringIO
-
-            for tok in tokenize.generate_tokens(StringIO(source).readline):
-                if tok.type == tokenize.COMMENT:
-                    comment_lines += 1
-                elif tok.type == tokenize.NL or tok.type == tokenize.NEWLINE:
-                    continue
-                elif tok.type != tokenize.INDENT and tok.type != tokenize.DEDENT:
-                    code_lines += 1
-        except tokenize.TokenError:
+        ratio = _comment_ratio(source)
+        if ratio is None:
             continue
-        ratio = comment_lines / max(1, code_lines)
         if ratio < config.min_comment_ratio:
             findings.append(f"Low comment ratio ({ratio:.2f} < {config.min_comment_ratio}): {path}")
     _append_with_severity(findings, errors, warnings, config.comment_ratio_severity)
+
+
+def _comment_ratio(source: str) -> float | None:
+    """Compute comment-to-code ratio for a source string."""
+    import tokenize
+    from io import StringIO
+
+    comment_lines = 0
+    code_lines = 0
+    try:
+        for tok in tokenize.generate_tokens(StringIO(source).readline):
+            if tok.type == tokenize.COMMENT:
+                comment_lines += 1
+            elif tok.type in (tokenize.NL, tokenize.NEWLINE):
+                continue
+            elif tok.type not in (tokenize.INDENT, tokenize.DEDENT):
+                code_lines += 1
+    except tokenize.TokenError:
+        return None
+    return comment_lines / max(1, code_lines)
 
 
 def _append_unused_functions(

@@ -6,6 +6,8 @@ import subprocess
 
 @dataclasses.dataclass
 class GateResult:
+    """Result of a single gate command execution."""
+
     name: str
     command: str
     exit_code: int
@@ -15,10 +17,13 @@ class GateResult:
 
     @property
     def passed(self) -> bool:
+        """True when the gate command exited successfully."""
         return self.exit_code == 0
 
 
 class GateConfigError(RuntimeError):
+    """Raised when a requested gate is missing configuration."""
+
     pass
 
 
@@ -55,6 +60,7 @@ def _run_gate(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        check=False,
     )
     return GateResult(
         name=gate,

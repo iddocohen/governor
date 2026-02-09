@@ -21,3 +21,7 @@ gates:
   format: "black --check ."
   lint: "ruff ."
   tests: "pytest"
+  ruff_strict: "python -m governor.quality_gate --gate ruff_strict"
+  docstrings: "python -m governor.quality_gate --gate docstrings"
+  complexity: "python -m governor.quality_gate --gate complexity"
+  coverage: "pytest --cov=lib --cov=tests --cov-fail-under=70"

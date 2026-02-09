@@ -6,6 +6,8 @@ import subprocess
 
 @dataclasses.dataclass
 class DiffResult:
+    """Summary of diff stats between two commits."""
+
     changed_files: list[str]
     total_added: int
     total_removed: int
@@ -13,13 +15,14 @@ class DiffResult:
 
     @property
     def total_lines(self) -> int:
+        """Total lines changed (added + removed)."""
         return self.total_added + self.total_removed
 
 
 def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResult:
     """Return deterministic diff stats between two commits."""
     cmd = ["git", "diff", "--numstat", base_sha, head_sha]
-    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         message = proc.stderr.strip() or proc.stdout.strip()
         raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")
@@ -51,7 +54,7 @@ def _collect_changed_lines(
     if not files:
         return {}
     cmd = ["git", "diff", "--unified=0", base_sha, head_sha, "--", *files]
-    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         message = proc.stderr.strip() or proc.stdout.strip()
         raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")

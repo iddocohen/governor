@@ -19,6 +19,10 @@ required_gates:
   - format
   - lint
   - tests
+  - ruff_strict
+  - docstrings
+  - complexity
+  - coverage
 optional_gates: []
 acceptance_criteria:
   - Governor runs in CI and produces evidence

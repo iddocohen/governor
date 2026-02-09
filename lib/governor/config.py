@@ -9,6 +9,8 @@ import yaml
 
 @dataclasses.dataclass
 class Config:
+    """Runtime configuration for Governor policies and gates."""
+
     schema_version: int = 1
     max_files_changed: int = 25
     max_lines_changed: int = 800

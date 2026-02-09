@@ -70,6 +70,17 @@ It uploads `.governor/evidence/*.json` and `.governor/outputs.json` as artifacts
 - Only comments on pull requests are honored. The workflow fetches the PR’s base/head SHAs and runs Governor for that task.
 - Task ids must resolve to `tasks/<ID>.md`; otherwise the run fails with a clear message.
 
+## Quality gates (default)
+- `format`: black --check .
+- `lint`: ruff .
+- `ruff_strict`: ruff with stricter rule set on changed Python files.
+- `docstrings`: ruff docstring rules on changed Python files (severity fail).
+- `complexity`: ruff complexity rules on changed Python files.
+- `tests`: pytest
+- `coverage`: pytest with coverage (cov-fail-under=70) across repo.
+
+If a gate fails, see its command above for how to reproduce and fix (e.g., add docstrings, simplify complex functions, increase tests/coverage).
+
 ## Outputs and Variables
 - Output store: `.governor/outputs.json` (generated, not committed).
 - Example entry:

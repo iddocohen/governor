@@ -5,12 +5,14 @@
 - Touch as few files as possible; avoid refactors unless required to meet the task or fix a defect the task uncovers.
 - Avoid new dependencies; prefer the Python standard library. If a dependency is unavoidable, pin its exact version.
 - Prefer short, composable functions with explicit inputs/outputs.
+- Avoid slop: remove unused code, keep functions simple, ensure docstrings and tests accompany new public logic.
 - Whenever `governor.yaml` changes, update `docs/governor-schema.json` to reflect the new configuration schema.
 
 ## Testing Rules
 - Any new public function or behaviour change requires a deterministic pytest covering the change.
 - Tests must not rely on network or nondeterministic timing; seed randomness when used.
 - Keep tests fast and self-contained; use fixtures/mocks for git or filesystem interactions.
+- Coverage gate runs in CI; maintain or improve coverage when adding behaviour.
 
 ## Documentation Rules
 - Public functions need docstrings describing inputs, outputs, and side effects.

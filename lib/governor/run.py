@@ -130,6 +130,8 @@ def run_governor(
             return 0
 
         base_sha, head_sha = _resolve_shas(base_sha, head_sha)
+        os.environ["GOV_BASE_SHA"] = base_sha
+        os.environ["GOV_HEAD_SHA"] = head_sha
 
         diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
         policy = evaluate_policy(task, diff, config, repo_root=repo_root)
