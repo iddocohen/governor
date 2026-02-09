@@ -24,12 +24,14 @@ GATE_CONFIG = {
 
 
 def _changed_py_files(base_sha: str, head_sha: str, repo_root: str) -> list[str]:
+    """Return changed Python files between base and head within repo_root."""
     diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
     return [p for p in diff.changed_files if p.endswith(".py")]
 
 
 def _run_cmd(cmd: list[str]) -> int:
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    """Run command, echo output, and return exit code."""
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.stdout:
         print(proc.stdout)
     if proc.stderr:
@@ -38,6 +40,7 @@ def _run_cmd(cmd: list[str]) -> int:
 
 
 def run_gate(gate: str, base_sha: str, head_sha: str, repo_root: str) -> int:
+    """Execute a configured gate against changed Python files."""
     if gate not in GATE_CONFIG:
         raise SystemExit(f"Unknown gate: {gate}")
     files = _changed_py_files(base_sha, head_sha, repo_root)
@@ -49,6 +52,7 @@ def run_gate(gate: str, base_sha: str, head_sha: str, repo_root: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entry to run a single quality gate, reading SHAs from env."""
     parser = argparse.ArgumentParser(description="Run Governor quality gate on changed files")
     parser.add_argument("--gate", required=True, choices=GATE_CONFIG.keys())
     parser.add_argument("--repo-root", default=".")

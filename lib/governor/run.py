@@ -17,10 +17,11 @@ from .tasks import TaskParseError, load_task
 
 
 class GovernorError(RuntimeError):
-    pass
+    """Raised for Governor runtime errors."""
 
 
 def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
+    """Resolve base/head SHAs from args or GitHub env; raise if missing."""
     base_sha = base or os.environ.get("GITHUB_BASE_SHA")
     head_sha = head or os.environ.get("GITHUB_HEAD_SHA")
     if not base_sha or not head_sha:
@@ -44,6 +45,7 @@ def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
 def _render_texts(
     items: list[str], context: dict[str, Any], events: list[dict[str, Any]]
 ) -> list[str]:
+    """Render templates in a list of strings, recording render events."""
     rendered_items: list[str] = []
     for text in items:
         try:
@@ -56,6 +58,7 @@ def _render_texts(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for Governor."""
     parser = argparse.ArgumentParser(description="Agentic PR Governor")
     parser.add_argument("--task", required=True, help="Path to task markdown file")
     parser.add_argument("--base-sha", help="Base commit SHA")
@@ -78,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _render_outputs(task, context, render_events) -> dict[str, Any]:
+    """Render task outputs and record render events."""
     rendered_outputs: dict[str, Any] = {}
     for key, value in task.outputs.items():
         if isinstance(value, str):
@@ -90,6 +94,7 @@ def _render_outputs(task, context, render_events) -> dict[str, Any]:
 
 
 def _prepare_run(task_path: str):
+    """Load task/config/outputs and prepare render context."""
     task = load_task(task_path)
     config = load_config()
     outputs = OutputStore.load()
@@ -100,6 +105,7 @@ def _prepare_run(task_path: str):
 
 
 def _maybe_run_gates(policy, task, config, repo_root, optional_gates=None):
+    """Run gates only if policy passed."""
     if not policy.passed:
         return [], True
     return run_gates(task.required_gates, config.gates, repo_root, optional=optional_gates)
@@ -108,6 +114,7 @@ def _maybe_run_gates(policy, task, config, repo_root, optional_gates=None):
 def _persist_outputs(
     outputs: OutputStore, run_id: str, task_id: str, values: dict[str, Any]
 ) -> None:
+    """Persist outputs with run and task metadata."""
     outputs.set_run_id(run_id)
     outputs.update_task_outputs(task_id, values)
     outputs.save()
@@ -120,6 +127,7 @@ def run_governor(
     repo_root: str,
     render_only: bool,
 ) -> int:
+    """Run Governor end-to-end for a task."""
     try:
         task, config, outputs, run_id, render_events, context = _prepare_run(task_path)
 
