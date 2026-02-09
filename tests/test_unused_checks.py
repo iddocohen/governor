@@ -15,6 +15,23 @@ def _git(cmd: str, cwd: Path) -> str:
     return result.stdout.strip()
 
 
+def _task_for_paths(paths: list[str]) -> Task:
+    """Return a minimal task for the provided paths."""
+    return Task(
+        task_id="T",
+        title="",
+        risk_level="low",
+        allowed_paths=paths,
+        forbidden_paths=[],
+        required_gates=[],
+        optional_gates=[],
+        acceptance_criteria=[],
+        outputs={},
+        max_function_lines=None,
+        body="",
+    )
+
+
 def test_unused_function_detects(tmp_path):
     """Unused functions should be flagged when enabled."""
     repo = tmp_path
@@ -53,19 +70,7 @@ used()
     head = _git("git rev-parse HEAD", repo)
 
     diff = compute_diff(base, head, repo_root=str(repo))
-    task = Task(
-        task_id="T",
-        title="",
-        risk_level="low",
-        allowed_paths=["a.py"],
-        forbidden_paths=[],
-        required_gates=[],
-        optional_gates=[],
-        acceptance_criteria=[],
-        outputs={},
-        max_function_lines=None,
-        body="",
-    )
+    task = _task_for_paths(["a.py"])
     config = Config(detect_unused_functions=True, unused_function_severity="warn")
     policy = evaluate_policy(task, diff, config, repo_root=str(repo))
     assert any("Unused function" in w for w in policy.warnings)
@@ -92,19 +97,7 @@ def test_unused_file_detects(tmp_path):
     head = _git("git rev-parse HEAD", repo)
 
     diff = compute_diff(base, head, repo_root=str(repo))
-    task = Task(
-        task_id="T",
-        title="",
-        risk_level="low",
-        allowed_paths=["dead.py", "main.py"],
-        forbidden_paths=[],
-        required_gates=[],
-        optional_gates=[],
-        acceptance_criteria=[],
-        outputs={},
-        max_function_lines=None,
-        body="",
-    )
+    task = _task_for_paths(["dead.py", "main.py"])
     config = Config(detect_unused_files=True, unused_file_severity="warn")
     policy = evaluate_policy(task, diff, config, repo_root=str(repo))
     assert any("Possibly unused file" in w for w in policy.warnings)
@@ -131,19 +124,7 @@ def test_unused_checks_skip_tests(tmp_path):
     head = _git("git rev-parse HEAD", repo)
 
     diff = compute_diff(base, head, repo_root=str(repo))
-    task = Task(
-        task_id="T",
-        title="",
-        risk_level="low",
-        allowed_paths=["tests/"],
-        forbidden_paths=[],
-        required_gates=[],
-        optional_gates=[],
-        acceptance_criteria=[],
-        outputs={},
-        max_function_lines=None,
-        body="",
-    )
+    task = _task_for_paths(["tests/"])
     config = Config(
         detect_unused_functions=True,
         unused_function_severity="warn",
