@@ -47,6 +47,7 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResu
 def _collect_changed_lines(
     base_sha: str, head_sha: str, files: list[str], repo_root: str
 ) -> dict[str, set[int]]:
+    """Collect changed line numbers per file using unified=0 diff."""
     if not files:
         return {}
     cmd = ["git", "diff", "--unified=0", base_sha, head_sha, "--", *files]

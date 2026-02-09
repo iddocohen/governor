@@ -20,12 +20,14 @@ class PolicyResult:
 
 
 def _within_allowed(path: str, allowed_prefixes: list[str]) -> bool:
+    """Return True if path is within an allowed prefix."""
     if not allowed_prefixes:
         return True
     return any(path == p or path.startswith(p.rstrip("/") + "/") for p in allowed_prefixes)
 
 
 def _matches_forbidden(path: str, forbidden: list[str]) -> bool:
+    """Return True if path matches a forbidden prefix."""
     return any(path == f or path.startswith(f.rstrip("/") + "/") for f in forbidden)
 
 
@@ -68,6 +70,7 @@ def evaluate_policy(
 
 
 def _check_function_lengths(diff: DiffResult, max_lines: int, repo_root: str) -> list[str]:
+    """Collect reasons for functions exceeding max_lines in changed Python files."""
     reasons: list[str] = []
     for path in diff.changed_files:
         if not path.endswith(".py"):
@@ -100,6 +103,7 @@ def _check_function_lengths(diff: DiffResult, max_lines: int, repo_root: str) ->
 def _append_with_severity(
     findings: list[str], errors: list[str], warnings: list[str], severity: str | None = "fail"
 ) -> None:
+    """Route findings to errors or warnings based on severity."""
     if not findings:
         return
     if severity == "warn":
@@ -116,6 +120,7 @@ def _append_docstring_checks(
     errors: list[str],
     warnings: list[str],
 ) -> None:
+    """Record missing docstrings when docstring_required is enabled."""
     if not config.docstring_required:
         return
     findings: list[str] = []
@@ -146,6 +151,7 @@ def _append_comment_ratio(
     errors: list[str],
     warnings: list[str],
 ) -> None:
+    """Record files with insufficient comment ratio when configured."""
     if config.min_comment_ratio is None:
         return
     findings: list[str] = []
@@ -186,6 +192,7 @@ def _append_unused_functions(
     errors: list[str],
     warnings: list[str],
 ) -> None:
+    """Record unused functions (heuristic) in changed files when enabled."""
     if not config.detect_unused_functions:
         return
     findings: list[str] = []
@@ -213,6 +220,7 @@ def _append_unused_files(
     errors: list[str],
     warnings: list[str],
 ) -> None:
+    """Record unused files (heuristic) in changed files when enabled."""
     if not config.detect_unused_files:
         return
     findings: list[str] = []
@@ -227,7 +235,7 @@ def _append_unused_files(
 
 
 def _is_unused_symbol(name: str, file_path: str, repo_root: str) -> bool:
-    # Count occurrences of the symbol name across repo; if only defined once, treat as unused.
+    """Heuristic: symbol unused if its name occurs only once across repo files."""
     count = 0
     for root, _dirs, files in os.walk(repo_root):
         for fname in files:
@@ -246,6 +254,7 @@ def _is_unused_symbol(name: str, file_path: str, repo_root: str) -> bool:
 
 
 def _is_file_unused(stem: str, file_path: str, repo_root: str) -> bool:
+    """Heuristic: file unused if its stem occurs only once across repo files."""
     count = 0
     for root, _dirs, files in os.walk(repo_root):
         for fname in files:

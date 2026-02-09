@@ -31,11 +31,14 @@ class Config:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Config:
+        """Construct Config from dict, supporting value/severity dicts."""
+
         def _parse_value(
             key: str,
             default_value: Any,
             default_severity: str = "fail",
         ) -> tuple[Any, str]:
+            """Extract value and severity from scalar or mapping."""
             val = data.get(key, default_value)
             if isinstance(val, dict):
                 value = val.get("value", default_value)

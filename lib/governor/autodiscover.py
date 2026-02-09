@@ -12,6 +12,7 @@ SLASH_CMD_PATTERN = re.compile(r"^/govern\s+([A-Za-z0-9._\-/]+)\s*$")
 
 
 def parse_labels(labels: Iterable[str]) -> str | None:
+    """Return lexicographically smallest task id from govern:* labels, else None."""
     candidates = []
     for name in labels:
         if not name.startswith(TASK_LABEL_PREFIX):
@@ -25,6 +26,7 @@ def parse_labels(labels: Iterable[str]) -> str | None:
 
 
 def parse_comment(body: str) -> str | None:
+    """Parse /govern command and return task id if valid."""
     match = SLASH_CMD_PATTERN.match(body.strip())
     if not match:
         return None
@@ -39,6 +41,7 @@ def parse_comment(body: str) -> str | None:
 
 
 def resolve_task_path(task_id: str, tasks_dir: str = "tasks", repo_root: str = ".") -> Path:
+    """Resolve a task id to a Markdown path under tasks_dir, enforcing containment."""
     base = Path(repo_root).resolve()
     task_path = (base / tasks_dir / f"{task_id}.md").resolve()
     tasks_root = (base / tasks_dir).resolve()
@@ -50,11 +53,13 @@ def resolve_task_path(task_id: str, tasks_dir: str = "tasks", repo_root: str = "
 
 
 def _load_event(path: str) -> dict:
+    """Load GitHub event payload JSON."""
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
 def _from_labels(event: dict, tasks_dir: str, default_task: str | None, repo_root: str) -> Path:
+    """Select task from PR labels or default."""
     labels = [lbl.get("name", "") for lbl in event.get("pull_request", {}).get("labels", [])]
     task_id = parse_labels(labels)
     if task_id is None:
@@ -65,6 +70,7 @@ def _from_labels(event: dict, tasks_dir: str, default_task: str | None, repo_roo
 
 
 def _from_comment(event: dict, tasks_dir: str, repo_root: str) -> Path:
+    """Select task from a PR comment body."""
     issue = event.get("issue") or {}
     if "pull_request" not in issue:
         raise SystemExit("Comment is not on a pull request")
@@ -76,6 +82,7 @@ def _from_comment(event: dict, tasks_dir: str, repo_root: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entry for task autodiscovery."""
     parser = argparse.ArgumentParser(description="Governor task autodiscovery")
     parser.add_argument("--mode", choices=["labels", "comment"], required=True)
     parser.add_argument("--event-path", required=True)

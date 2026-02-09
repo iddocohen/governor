@@ -45,6 +45,7 @@ def run_gates(
 def _run_gate(
     gate: str, config_gates: dict[str, str], repo_root: str, optional: bool = False
 ) -> GateResult:
+    """Execute a configured gate command in repo_root."""
     if gate not in config_gates:
         raise GateConfigError(f"Gate '{gate}' not configured in governor.yaml")
     cmd = config_gates[gate]
