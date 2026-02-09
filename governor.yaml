@@ -6,11 +6,17 @@ max_function_lines: 50
 docstring_required:
   value: true
   severity: fail
-min_comment_ratio: null
+min_comment_ratio:
+  value: null
+  severity: fail
 comment_ratio_severity: fail
-detect_unused_functions: false
+detect_unused_functions:
+  value: true
+  severity: fail
 unused_function_severity: fail
-detect_unused_files: false
+detect_unused_files:
+  value: true
+  severity: fail
 unused_file_severity: fail
 detect_duplicate_files:
   value: true

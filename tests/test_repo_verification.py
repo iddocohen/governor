@@ -63,10 +63,12 @@ def test_required_gates_configured():
 
 
 def _load_workflow(path: Path) -> dict:
+    """Load a workflow YAML file."""
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
 def _extract_on(data: dict) -> dict | list | str:
+    """Extract the workflow trigger section."""
     if "on" in data:
         return data["on"]
     if True in data:  # YAML 1.1 treats "on" as True
@@ -75,6 +77,7 @@ def _extract_on(data: dict) -> dict | list | str:
 
 
 def _has_pr_trigger(on_section: dict | list | str) -> bool:
+    """Return True if pull_request trigger is configured."""
     if isinstance(on_section, str):
         return on_section == "pull_request"
     if isinstance(on_section, list):
@@ -85,6 +88,7 @@ def _has_pr_trigger(on_section: dict | list | str) -> bool:
 
 
 def _job_has_governor_run(job: dict) -> bool:
+    """Return True if a job runs governor.run."""
     for step in job.get("steps", []):
         if "run" in step and "governor.run" in step["run"]:
             return True
@@ -92,6 +96,7 @@ def _job_has_governor_run(job: dict) -> bool:
 
 
 def _normalize_paths(value) -> list[str]:
+    """Normalize artifact path declarations to a list."""
     if value is None:
         return []
     if isinstance(value, list):
@@ -102,6 +107,7 @@ def _normalize_paths(value) -> list[str]:
 
 
 def _has_evidence_upload(steps: list[dict]) -> bool:
+    """Return True if evidence and outputs artifacts are uploaded."""
     has_evidence = False
     has_outputs = False
     for step in steps:
@@ -117,6 +123,7 @@ def _has_evidence_upload(steps: list[dict]) -> bool:
 
 
 def _has_base_head_inputs(governor_cmd: str, job: dict) -> bool:
+    """Return True if base/head SHAs are provided to Governor."""
     if "--base-sha" in governor_cmd and "--head-sha" in governor_cmd:
         return True
     env = {}
@@ -127,6 +134,7 @@ def _has_base_head_inputs(governor_cmd: str, job: dict) -> bool:
 
 
 def _has_self_govern_task(governor_cmd: str, run_cmds: list[str]) -> bool:
+    """Return True if SELF-GOVERN is selected by task or default."""
     if "SELF-GOVERN" in governor_cmd:
         return True
     for cmd in run_cmds:
@@ -137,6 +145,7 @@ def _has_self_govern_task(governor_cmd: str, run_cmds: list[str]) -> bool:
 
 
 def _warn_if_missing_env(job: dict, wf_path: Path) -> None:
+    """Warn if determinism environment variables are missing."""
     env = job.get("env", {})
     expected = {
         "PYTHONHASHSEED": "0",

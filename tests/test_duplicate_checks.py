@@ -7,6 +7,7 @@ from governor.tasks import Task
 
 
 def _task() -> Task:
+    """Create a minimal task for policy checks."""
     return Task(
         task_id="T",
         title="",
@@ -23,6 +24,7 @@ def _task() -> Task:
 
 
 def _diff(paths: list[str]) -> DiffResult:
+    """Create a diff result for the given paths."""
     return DiffResult(
         changed_files=paths,
         total_added=len(paths),

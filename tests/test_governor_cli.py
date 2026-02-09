@@ -12,6 +12,7 @@ from governor.policy import PolicyResult
 
 
 def _write_task(tmp_path: Path) -> Path:
+    """Write a minimal task file to disk."""
     task_path = tmp_path / "task.md"
     task_path.write_text(
         textwrap.dedent(
@@ -39,6 +40,7 @@ def test_cli_parses_expected_flags(monkeypatch):
     captured = {}
 
     def fake_run_governor(task_path, base_sha, head_sha, repo_root, render_only):
+        """Capture governor CLI inputs."""
         captured.update(
             {
                 "task_path": task_path,
@@ -80,6 +82,7 @@ def test_run_governor_invokes_diff_gates_and_evidence(monkeypatch, tmp_path):
     monkeypatch.delenv("GOV_HEAD_SHA", raising=False)
 
     def fake_compute_diff(base_sha, head_sha, repo_root="."):
+        """Return a deterministic diff result."""
         called["diff"] = (base_sha, head_sha, repo_root)
         return DiffResult(
             changed_files=["f.py"],
@@ -89,20 +92,24 @@ def test_run_governor_invokes_diff_gates_and_evidence(monkeypatch, tmp_path):
         )
 
     def fake_evaluate_policy(task, diff, config, repo_root="."):
+        """Return a passing policy result."""
         called["policy"] = (task.task_id, repo_root)
         return PolicyResult(passed=True, reasons=[], warnings=[])
 
     def fake_run_gates(required, config_gates, repo_root=".", optional=None):
+        """Return a passing gate result."""
         called["gates"] = (required, optional, repo_root)
         return [GateResult("tests", "pytest", 0, "", "")], True
 
     def fake_write_evidence(**kwargs):
+        """Capture evidence write input."""
         called["evidence"] = kwargs
         path = tmp_path / "evidence.json"
         path.write_text("{}", encoding="utf-8")
         return str(path)
 
     def fake_load(cls, path: str = OUTPUTS_PATH):
+        """Return a temporary output store."""
         return OutputStore(path=str(tmp_path / "outputs.json"))
 
     monkeypatch.setattr(gov_run, "compute_diff", fake_compute_diff)

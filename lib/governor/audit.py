@@ -29,18 +29,22 @@ class CheckResult:
 
 
 def _status_pass(name: str, detail: str) -> CheckResult:
+    """Return a PASS check result."""
     return CheckResult(name, "PASS", detail)
 
 
 def _status_warn(name: str, detail: str) -> CheckResult:
+    """Return a WARN check result."""
     return CheckResult(name, "WARN", detail)
 
 
 def _status_fail(name: str, detail: str) -> CheckResult:
+    """Return a FAIL check result."""
     return CheckResult(name, "FAIL", detail)
 
 
 def check_agent(agent_path: Path) -> CheckResult:
+    """Validate agent.md contains required sections."""
     if not agent_path.exists():
         return _status_fail("agent.md", "agent.md missing")
     text = agent_path.read_text(encoding="utf-8")
@@ -51,6 +55,7 @@ def check_agent(agent_path: Path) -> CheckResult:
 
 
 def check_task(task_path: Path) -> CheckResult:
+    """Validate a task file loads and contains required fields."""
     if not task_path.exists():
         return _status_fail("tasks/SELF-GOVERN.md", "Task file missing")
     try:
@@ -65,6 +70,7 @@ def check_task(task_path: Path) -> CheckResult:
 
 
 def check_workflow(path: Path) -> list[CheckResult]:
+    """Validate workflow structure for governor requirements."""
     results: list[CheckResult] = []
     if not path.exists():
         return [_status_fail("workflow", f"Workflow missing: {path}")]
@@ -125,6 +131,7 @@ def check_workflow(path: Path) -> list[CheckResult]:
 
 
 def check_renderer() -> list[CheckResult]:
+    """Validate template renderer safety and behavior."""
     ctx = {"outputs": {"TASK": {"val": "Hello"}}}
     results: list[CheckResult] = []
     rendered, _ = render_template("{{ outputs['TASK'].val }}", ctx)
@@ -151,6 +158,7 @@ def check_renderer() -> list[CheckResult]:
 
 
 def check_paths() -> list[CheckResult]:
+    """Validate evidence/output paths are present."""
     results: list[CheckResult] = []
     evidence_dir = Path(".governor/evidence")
     outputs_file = Path(".governor/outputs.json")
@@ -168,6 +176,7 @@ def check_paths() -> list[CheckResult]:
 
 
 def smoke_render_only(task_path: Path) -> CheckResult:
+    """Smoke test render-only execution."""
     cmd = [
         "python",
         "-m",
@@ -183,6 +192,7 @@ def smoke_render_only(task_path: Path) -> CheckResult:
 
 
 def run_audit() -> tuple[list[CheckResult], int]:
+    """Run all audit checks and return results with status."""
     results: list[CheckResult] = []
     repo = Path(".")
     results.append(check_agent(repo / "agent.md"))
@@ -200,6 +210,7 @@ def run_audit() -> tuple[list[CheckResult], int]:
 
 
 def write_reports(results: list[CheckResult]) -> None:
+    """Write audit reports to disk."""
     out_dir = Path(".governor/audit")
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "mvp_audit.json"
@@ -211,6 +222,7 @@ def write_reports(results: list[CheckResult]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for audit checks."""
     parser = argparse.ArgumentParser(description="Audit Governor MVP requirements")
     parser.add_argument("--strict", action="store_true", help="Treat WARN as FAIL")
     args = parser.parse_args(argv)

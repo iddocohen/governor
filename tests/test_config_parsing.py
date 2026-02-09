@@ -2,6 +2,7 @@ from governor.config import Config
 
 
 def test_parses_severity_dicts():
+    """Config parsing should handle value/severity dicts."""
     data = {
         "docstring_required": {"value": True, "severity": "warn"},
         "min_comment_ratio": {"value": 0.2, "severity": "fail"},

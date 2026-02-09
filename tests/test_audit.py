@@ -4,6 +4,7 @@ from governor import audit
 
 
 def test_agent_check_pass(tmp_path):
+    """Audit should pass when agent.md sections are present."""
     content = """
 Simplicity Rubric
 Testing Rules
@@ -18,6 +19,7 @@ PR Review Checklist
 
 
 def test_task_check_pass(tmp_path):
+    """Audit should pass for a minimal valid task file."""
     task = tmp_path / "tasks"
     task.mkdir()
     (task / "SELF-GOVERN.md").write_text(
@@ -40,6 +42,7 @@ body
 
 
 def test_workflow_check_detects_job(tmp_path):
+    """Audit should detect a valid governor job in workflow YAML."""
     wf = tmp_path / "governor.yml"
     data = {
         "on": {"pull_request": {"types": ["opened"]}},
@@ -71,6 +74,7 @@ def test_workflow_check_detects_job(tmp_path):
 
 
 def test_renderer_checks():
+    """Audit should validate template renderer behavior."""
     results = audit.check_renderer()
     status = {r.name: r.status for r in results}
     assert status["render:basic"] == "PASS"

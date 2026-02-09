@@ -7,6 +7,7 @@ from governor.tasks import TaskParseError, load_task, load_task_body, load_task_
 
 
 def test_loads_front_matter(tmp_path):
+    """Task loader should parse front matter and body."""
     task_file = tmp_path / "task.md"
     task_file.write_text(
         textwrap.dedent(
@@ -33,6 +34,7 @@ def test_loads_front_matter(tmp_path):
 
 
 def test_missing_front_matter_fields(tmp_path):
+    """Missing front matter fields should raise."""
     task_file = tmp_path / "bad.md"
     task_file.write_text("---\ntask_id: x\n---\nbody")
     with pytest.raises(TaskParseError):
@@ -40,6 +42,7 @@ def test_missing_front_matter_fields(tmp_path):
 
 
 def test_load_task_from_registry_merges_defaults(tmp_path):
+    """Registry task should merge defaults and profiles."""
     body = tmp_path / "body.md"
     body.write_text("body text")
     cfg = Config(
@@ -76,6 +79,7 @@ def test_load_task_from_registry_merges_defaults(tmp_path):
 
 
 def test_load_task_body_rejects_front_matter(tmp_path):
+    """Body files must not contain front matter."""
     body = tmp_path / "body.md"
     body.write_text("---\nfoo: bar\n---\ntext")
     with pytest.raises(TaskParseError):

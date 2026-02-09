@@ -30,6 +30,7 @@ class TaskParseError(RuntimeError):
 
 
 def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
+    """Split YAML front matter from task body text."""
     if not text.startswith("---\n"):
         raise TaskParseError("Task file must start with YAML front matter delimited by '---'.")
     parts = text.split("\n---\n", 1)
@@ -41,6 +42,7 @@ def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
 
 
 def load_task(path: str) -> Task:
+    """Load a task file with YAML front matter."""
     if not os.path.exists(path):
         raise TaskParseError(f"Task file not found: {path}")
     with open(path, encoding="utf-8") as f:
@@ -91,6 +93,7 @@ def load_task_body(path: str) -> str:
 
 
 def _resolve_body_path(body_path: str, repo_root: str) -> Path:
+    """Resolve a task body path within the repo root."""
     base = Path(repo_root).resolve()
     resolved = (base / body_path).resolve()
     if not str(resolved).startswith(str(base)):

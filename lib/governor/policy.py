@@ -322,6 +322,7 @@ def _hash_file(path: str) -> str:
 
 
 def _file_hashes(files: list[str], repo_root: str) -> dict[str, str]:
+    """Compute content hashes for a set of files."""
     hashes: dict[str, str] = {}
     for rel in sorted(set(files)):
         full = os.path.join(repo_root, rel)
@@ -383,6 +384,7 @@ def _function_fingerprint(node: ast.AST) -> str:
 
 
 def _collect_functions(files: list[str], repo_root: str) -> list[tuple[str, str, str, int]]:
+    """Collect function fingerprints and locations from Python files."""
     functions: list[tuple[str, str, str, int]] = []
     for path in sorted(set(files)):
         if not path.endswith(".py"):
@@ -442,6 +444,7 @@ def _append_duplicate_functions(
 
 
 def _directory_hashes(file_hashes: dict[str, str]) -> dict[str, str]:
+    """Compute directory hashes based on file hashes."""
     dir_entries: dict[str, list[tuple[str, str]]] = {}
     for file_path, digest in file_hashes.items():
         parts = Path(file_path).parts
@@ -462,6 +465,7 @@ def _directory_hashes(file_hashes: dict[str, str]) -> dict[str, str]:
 
 
 def _changed_dirs(paths: list[str]) -> set[str]:
+    """Return the set of directories containing changed files."""
     dirs: set[str] = set()
     for path in paths:
         parts = Path(path).parts
