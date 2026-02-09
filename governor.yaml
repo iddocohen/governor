@@ -3,6 +3,10 @@ max_files_changed: 25
 max_lines_changed: 800
 # Optional function length limit (lines); set to 50 for Governor itself
 max_function_lines: 50
+evidence_retention:
+  enabled: true
+  max_total: 200
+  max_per_task: 50
 docstring_required:
   value: true
   severity: fail

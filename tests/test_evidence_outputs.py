@@ -36,7 +36,7 @@ def _make_diff() -> DiffResult:
     )
 
 
-def _write_evidence(tmp_path):
+def _write_evidence(tmp_path, run_id, retention=None):
     """Write evidence and return its path and data."""
     evidence_dir = tmp_path / ".governor" / "evidence"
     os.makedirs(evidence_dir, exist_ok=True)
@@ -47,7 +47,9 @@ def _write_evidence(tmp_path):
         gates=[GateResult("tests", "pytest", 0, "ok", "")],
         render_events=[],
         outputs_path="/tmp/outputs.json",
-        run_id=new_run_id(),
+        run_id=run_id,
+        retention=retention,
+        evidence_dir=str(evidence_dir),
     )
     with open(path, encoding="utf-8") as f:
         return path, json.load(f)
@@ -68,7 +70,7 @@ def test_output_store_roundtrip(tmp_path):
 
 def test_write_evidence(tmp_path):
     """Evidence bundles should include required schema fields."""
-    path, data = _write_evidence(tmp_path)
+    path, data = _write_evidence(tmp_path, new_run_id())
     assert path.endswith(".json")
     assert os.path.join(".governor", "evidence") in path
     required_fields = {
@@ -92,3 +94,29 @@ def test_write_evidence(tmp_path):
     assert "total_removed" in data["diff"]
     assert "total_lines" in data["diff"]
     assert data["environment"]["python"]
+
+
+def test_evidence_retention_max_total(tmp_path):
+    """Retention should keep only the newest evidence bundles."""
+    retention = {"enabled": True, "max_total": 2}
+    run_ids = ["20200101T000000Z", "20200101T000001Z", "20200101T000002Z"]
+    for run_id in run_ids:
+        _write_evidence(tmp_path, run_id, retention=retention)
+    evidence_dir = tmp_path / ".governor" / "evidence"
+    names = sorted(p.name for p in evidence_dir.glob("*.json"))
+    assert len(names) == 2
+    remaining = {name.rsplit(".", 2)[1] for name in names}
+    assert remaining == set(run_ids[-2:])
+
+
+def test_evidence_retention_max_per_task(tmp_path):
+    """Retention should enforce per-task limits."""
+    retention = {"enabled": True, "max_per_task": 1}
+    run_ids = ["20200101T000000Z", "20200101T000001Z", "20200101T000002Z"]
+    for run_id in run_ids:
+        _write_evidence(tmp_path, run_id, retention=retention)
+    evidence_dir = tmp_path / ".governor" / "evidence"
+    names = sorted(p.name for p in evidence_dir.glob("*.json"))
+    assert len(names) == 1
+    remaining = {name.rsplit(".", 2)[1] for name in names}
+    assert remaining == {run_ids[-1]}

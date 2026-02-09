@@ -158,6 +158,7 @@ def run_governor(
             render_events=render_events,
             outputs_path=outputs.path,
             run_id=run_id,
+            retention=config.evidence_retention,
         )
 
         overall_passed = policy.passed and gates_passed
