@@ -69,21 +69,19 @@ def check_task(task_path: Path) -> CheckResult:
     return _status_pass("tasks/SELF-GOVERN.md", "Front matter ok")
 
 
-def check_workflow(path: Path) -> list[CheckResult]:
-    """Validate workflow structure for governor requirements."""
-    results: list[CheckResult] = []
-    if not path.exists():
-        return [_status_fail("workflow", f"Workflow missing: {path}")]
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    on = data.get("on", {})
+def _check_workflow_trigger(on: dict) -> CheckResult:
+    """Return workflow trigger check result."""
     if "pull_request" not in on:
-        results.append(_status_fail("workflow:trigger", "pull_request trigger missing"))
-    else:
-        results.append(_status_pass("workflow:trigger", "pull_request trigger present"))
-    jobs = data.get("jobs", {})
+        return _status_fail("workflow:trigger", "pull_request trigger missing")
+    return _status_pass("workflow:trigger", "pull_request trigger present")
+
+
+def _check_workflow_job(jobs: dict) -> tuple[list[CheckResult], dict | None]:
+    """Validate governor job presence and settings."""
+    results: list[CheckResult] = []
     if "governor" not in jobs:
         results.append(_status_fail("workflow:job", "governor job missing"))
-        return results
+        return results, None
     job = jobs["governor"]
     if job.get("continue-on-error"):
         results.append(_status_fail("workflow:continue", "continue-on-error enabled"))
@@ -100,7 +98,11 @@ def check_workflow(path: Path) -> list[CheckResult]:
             results.append(_status_pass(f"workflow:env:{var}", "set"))
         else:
             results.append(_status_warn(f"workflow:env:{var}", "missing or different"))
-    steps = job.get("steps", [])
+    return results, job
+
+
+def _scan_job_steps(steps: list[dict]) -> tuple[str | None, bool, bool]:
+    """Scan workflow steps for Governor, artifacts, and python pin."""
     python_pin = None
     governor_run = False
     artifacts = False
@@ -115,6 +117,21 @@ def check_workflow(path: Path) -> list[CheckResult]:
             path_val = step.get("with", {}).get("path", "")
             if ".governor/evidence" in path_val:
                 artifacts = True
+    return python_pin, governor_run, artifacts
+
+
+def check_workflow(path: Path) -> list[CheckResult]:
+    """Validate workflow structure for governor requirements."""
+    if not path.exists():
+        return [_status_fail("workflow", f"Workflow missing: {path}")]
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    results: list[CheckResult] = []
+    results.append(_check_workflow_trigger(data.get("on", {})))
+    job_results, job = _check_workflow_job(data.get("jobs", {}))
+    results.extend(job_results)
+    if job is None:
+        return results
+    python_pin, governor_run, artifacts = _scan_job_steps(job.get("steps", []))
     if governor_run:
         results.append(_status_pass("workflow:governor_run", "Governor run step found"))
     else:
@@ -123,7 +140,7 @@ def check_workflow(path: Path) -> list[CheckResult]:
         results.append(_status_pass("workflow:artifacts", "Evidence upload present"))
     else:
         results.append(_status_fail("workflow:artifacts", "Evidence upload missing"))
-    if python_pin and re.match(r"^\d+\.\d+\.\d+$", str(python_pin)):
+    if python_pin and re.match(r"^\\d+\\.\\d+\\.\\d+$", str(python_pin)):
         results.append(_status_pass("workflow:python", f"Pinned to {python_pin}"))
     else:
         results.append(_status_warn("workflow:python", "Python version not patch pinned"))

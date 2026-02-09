@@ -39,8 +39,8 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - Severity-per-key: keys that support severities accept either a bare value or an object with `value` and `severity` (`warn` or `fail`). If severity is omitted, it defaults to `fail`. Example: `docstring_required: { value: true, severity: warn }`.
 - `docstring_required`: require docstrings on functions (supports severity).
 - `min_comment_ratio`: optional minimum comment-to-code ratio per changed file (supports severity).
-- `detect_unused_functions`: flag functions defined but never referenced in repo (heuristic; supports severity).
-- `detect_unused_files`: flag changed Python files whose stem is unused elsewhere (heuristic; supports severity).
+- `detect_unused_functions`: flag functions defined but never referenced in repo (heuristic; supports severity; skips `tests/`).
+- `detect_unused_files`: flag changed Python files whose stem is unused elsewhere (heuristic; supports severity; skips `tests/`).
 - `detect_duplicate_files`: flag changed files with identical content to another tracked file.
 - `detect_duplicate_functions`: flag changed Python functions with identical AST structure to another function.
 - `detect_duplicate_folders`: flag changed folders whose full contents match another folder.

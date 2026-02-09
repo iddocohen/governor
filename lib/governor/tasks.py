@@ -119,8 +119,8 @@ def resolve_task_id(task_path: str, config: Config, repo_root: str = ".") -> str
     return Path(task_path).stem
 
 
-def load_task_from_registry(task_id: str, config: Config, repo_root: str = ".") -> Task:
-    """Build a Task from the governor.yaml registry."""
+def _merge_task_metadata(task_id: str, config: Config) -> dict[str, Any]:
+    """Merge task defaults, risk profile, and task spec."""
     tasks = config.tasks or {}
     if task_id not in tasks:
         raise TaskParseError(f"Task '{task_id}' not found in governor.yaml")
@@ -138,17 +138,23 @@ def load_task_from_registry(task_id: str, config: Config, repo_root: str = ".") 
     merged.update(config.task_defaults or {})
     merged.update(profile_data)
     merged.update(spec)
+    merged.setdefault("task_id", task_id)
+    return merged
 
+
+def _resolve_task_body(task_id: str, merged: dict[str, Any], repo_root: str) -> str:
+    """Resolve task body from inline text or body_path."""
     body = merged.pop("body", None)
     body_path = merged.pop("body_path", None)
     if body is not None and body_path is not None:
         raise TaskParseError(f"Task {task_id} cannot define both body and body_path")
     if body_path:
         body = load_task_body(str(_resolve_body_path(body_path, repo_root)))
-    if body is None:
-        body = ""
+    return body or ""
 
-    merged.setdefault("task_id", task_id)
+
+def _validate_task_fields(task_id: str, merged: dict[str, Any]) -> None:
+    """Validate required task fields are present."""
     required_fields = [
         "task_id",
         "title",
@@ -165,6 +171,12 @@ def load_task_from_registry(task_id: str, config: Config, repo_root: str = ".") 
             f"Task '{task_id}' missing required fields in governor.yaml: {', '.join(missing)}"
         )
 
+
+def load_task_from_registry(task_id: str, config: Config, repo_root: str = ".") -> Task:
+    """Build a Task from the governor.yaml registry."""
+    merged = _merge_task_metadata(task_id, config)
+    body = _resolve_task_body(task_id, merged, repo_root)
+    _validate_task_fields(task_id, merged)
     return Task(
         task_id=str(merged["task_id"]),
         title=str(merged["title"]),

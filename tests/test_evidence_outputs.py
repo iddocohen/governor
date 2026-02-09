@@ -9,6 +9,50 @@ from governor.policy import PolicyResult
 from governor.tasks import Task
 
 
+def _make_task() -> Task:
+    """Return a minimal Task for evidence tests."""
+    return Task(
+        task_id="T-1",
+        title="",
+        risk_level="low",
+        allowed_paths=[],
+        forbidden_paths=[],
+        required_gates=[],
+        optional_gates=[],
+        acceptance_criteria=[],
+        outputs={},
+        max_function_lines=None,
+        body="",
+    )
+
+
+def _make_diff() -> DiffResult:
+    """Return a minimal DiffResult for evidence tests."""
+    return DiffResult(
+        changed_files=["f.py"],
+        total_added=1,
+        total_removed=0,
+        changed_lines={"f.py": {1}},
+    )
+
+
+def _write_evidence(tmp_path):
+    """Write evidence and return its path and data."""
+    evidence_dir = tmp_path / ".governor" / "evidence"
+    os.makedirs(evidence_dir, exist_ok=True)
+    path = write_evidence(
+        task=_make_task(),
+        diff=_make_diff(),
+        policy=PolicyResult(passed=True, reasons=[], warnings=[]),
+        gates=[GateResult("tests", "pytest", 0, "ok", "")],
+        render_events=[],
+        outputs_path="/tmp/outputs.json",
+        run_id=new_run_id(),
+    )
+    with open(path, encoding="utf-8") as f:
+        return path, json.load(f)
+
+
 def test_output_store_roundtrip(tmp_path):
     """Output store should persist run_id and task outputs."""
     store_path = tmp_path / "outputs.json"
@@ -24,41 +68,9 @@ def test_output_store_roundtrip(tmp_path):
 
 def test_write_evidence(tmp_path):
     """Evidence bundles should include required schema fields."""
-    evidence_dir = tmp_path / ".governor" / "evidence"
-    os.makedirs(evidence_dir, exist_ok=True)
-
-    task = Task(
-        task_id="T-1",
-        title="",
-        risk_level="low",
-        allowed_paths=[],
-        forbidden_paths=[],
-        required_gates=[],
-        optional_gates=[],
-        acceptance_criteria=[],
-        outputs={},
-        max_function_lines=None,
-        body="",
-    )
-    diff = DiffResult(
-        changed_files=["f.py"], total_added=1, total_removed=0, changed_lines={"f.py": {1}}
-    )
-    policy = PolicyResult(passed=True, reasons=[], warnings=[])
-    gates = [GateResult("tests", "pytest", 0, "ok", "")]
-    run_id = new_run_id()
-
-    path = write_evidence(
-        task=task,
-        diff=diff,
-        policy=policy,
-        gates=gates,
-        render_events=[],
-        outputs_path="/tmp/outputs.json",
-        run_id=run_id,
-    )
+    path, data = _write_evidence(tmp_path)
     assert path.endswith(".json")
     assert os.path.join(".governor", "evidence") in path
-    data = json.loads(open(path, encoding="utf-8").read())
     required_fields = {
         "schema_version",
         "run_id",

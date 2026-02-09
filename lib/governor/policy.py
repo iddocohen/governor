@@ -214,7 +214,7 @@ def _append_unused_functions(
         return
     findings: list[str] = []
     for path in diff.changed_files:
-        if not path.endswith(".py"):
+        if not path.endswith(".py") or _is_test_path(path):
             continue
         file_path = os.path.join(repo_root, path)
         try:
@@ -242,13 +242,21 @@ def _append_unused_files(
         return
     findings: list[str] = []
     for path in diff.changed_files:
-        if not path.endswith(".py") or path.endswith("__init__.py"):
+        if not path.endswith(".py") or path.endswith("__init__.py") or _is_test_path(path):
             continue
         file_path = os.path.join(repo_root, path)
         base = os.path.splitext(os.path.basename(path))[0]
         if _is_file_unused(base, file_path, repo_root):
             findings.append(f"Possibly unused file: {path}")
     _append_with_severity(findings, errors, warnings, config.unused_file_severity)
+
+
+def _is_test_path(path: str) -> bool:
+    """Return True if the path refers to a test file."""
+    parts = Path(path).parts
+    if "tests" in parts:
+        return True
+    return Path(path).name.startswith("test_")
 
 
 def _is_unused_symbol(name: str, file_path: str, repo_root: str) -> bool:

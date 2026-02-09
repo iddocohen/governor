@@ -7,6 +7,23 @@ from typing import Any
 import yaml
 
 
+def _parse_value(
+    data: dict[str, Any],
+    key: str,
+    default_value: Any,
+    default_severity: str = "fail",
+) -> tuple[Any, str]:
+    """Extract value and severity from scalar or mapping."""
+    val = data.get(key, default_value)
+    if isinstance(val, dict):
+        value = val.get("value", default_value)
+        severity = str(val.get("severity", default_severity))
+    else:
+        value = val
+        severity = default_severity
+    return value, severity
+
+
 @dataclasses.dataclass
 class Config:
     """Runtime configuration for Governor policies and gates."""
@@ -43,29 +60,13 @@ class Config:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Config:
         """Construct Config from dict, supporting value/severity dicts."""
-
-        def _parse_value(
-            key: str,
-            default_value: Any,
-            default_severity: str = "fail",
-        ) -> tuple[Any, str]:
-            """Extract value and severity from scalar or mapping."""
-            val = data.get(key, default_value)
-            if isinstance(val, dict):
-                value = val.get("value", default_value)
-                severity = str(val.get("severity", default_severity))
-            else:
-                value = val
-                severity = default_severity
-            return value, severity
-
-        doc_required, doc_sev = _parse_value("docstring_required", False, "fail")
-        comment_ratio, comment_sev = _parse_value("min_comment_ratio", None, "fail")
-        unused_fn, unused_fn_sev = _parse_value("detect_unused_functions", False, "fail")
-        unused_file, unused_file_sev = _parse_value("detect_unused_files", False, "fail")
-        dup_files, dup_files_sev = _parse_value("detect_duplicate_files", False, "fail")
-        dup_funcs, dup_funcs_sev = _parse_value("detect_duplicate_functions", False, "fail")
-        dup_folders, dup_folders_sev = _parse_value("detect_duplicate_folders", False, "fail")
+        doc_required, doc_sev = _parse_value(data, "docstring_required", False, "fail")
+        comment_ratio, comment_sev = _parse_value(data, "min_comment_ratio", None, "fail")
+        unused_fn, unused_fn_sev = _parse_value(data, "detect_unused_functions", False, "fail")
+        unused_file, unused_file_sev = _parse_value(data, "detect_unused_files", False, "fail")
+        dup_files, dup_files_sev = _parse_value(data, "detect_duplicate_files", False, "fail")
+        dup_funcs, dup_funcs_sev = _parse_value(data, "detect_duplicate_functions", False, "fail")
+        dup_folders, dup_folders_sev = _parse_value(data, "detect_duplicate_folders", False, "fail")
 
         return cls(
             schema_version=int(data.get("schema_version", 1)),
