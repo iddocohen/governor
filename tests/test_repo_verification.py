@@ -51,6 +51,21 @@ def test_output_store_default_path():
     assert OUTPUTS_PATH == os.path.join(".governor", "outputs.json")
 
 
+def test_dev_requirements_install_package():
+    """Dev requirements should install Governor in editable mode."""
+    path = Path("requirements-dev.txt")
+    assert path.exists(), "requirements-dev.txt missing"
+    lines: list[str] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            continue
+        lines.append(stripped)
+    assert "-e ." in lines
+
+
 def test_required_gates_configured():
     """Config must include black, ruff, and pytest gates."""
     config = load_config()
