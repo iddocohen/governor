@@ -158,9 +158,8 @@ def _function_symbol_issues(
 ) -> list[str]:
     """Return issues for a public function symbol."""
     issues: list[str] = []
-    if require_docstring:
-        if not ast.get_docstring(node, clean=False):
-            issues.append(f"Public function missing docstring: {path}::{name}")
+    if require_docstring and not ast.get_docstring(node, clean=False):
+        issues.append(f"Public function missing docstring: {path}::{name}")
     if require_type_hints:
         missing = _missing_type_hints(node)
         if missing:
@@ -176,9 +175,8 @@ def _iter_public_symbol_entries(
     """Collect public symbol entries per changed file."""
     entries: list[tuple[str, list[tuple[str, ast.AST, str]], bool]] = []
     for path in changed_python_files(diff):
-        if not include_tests:
-            if is_test_path(path):
-                continue
+        if not include_tests and is_test_path(path):
+            continue
         tree = _load_tree(repo_root, path)
         if tree is None:
             continue
@@ -190,10 +188,7 @@ def _iter_public_symbol_entries(
 
 def _diff_has_tests(diff: DiffResult) -> bool:
     """Return True when the diff includes any test files."""
-    for path in diff.changed_files:
-        if is_test_path(path):
-            return True
-    return False
+    return any(is_test_path(path) for path in diff.changed_files)
 
 
 def public_symbol_issues(
@@ -212,15 +207,12 @@ def public_symbol_issues(
     tests_changed = _diff_has_tests(diff)
 
     for path, symbols, is_test in _iter_public_symbol_entries(diff, repo_root, include_tests):
-        if symbols:
-            if not is_test:
-                public_symbols_found = True
+        if symbols and not is_test:
+            public_symbols_found = True
         issues.extend(_symbol_issues(path, symbols, require_docstring, require_type_hints))
 
-    if require_tests:
-        if public_symbols_found:
-            if not tests_changed:
-                issues.append("New public symbols require tests; no files under tests/ changed.")
+    if require_tests and public_symbols_found and not tests_changed:
+        issues.append("New public symbols require tests; no files under tests/ changed.")
 
     return issues
 
