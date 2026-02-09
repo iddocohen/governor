@@ -140,9 +140,7 @@ def _symbol_issues(
     return issues
 
 
-def _class_symbol_issues(
-    path: str, name: str, node: ast.AST, require_docstring: bool
-) -> list[str]:
+def _class_symbol_issues(path: str, name: str, node: ast.AST, require_docstring: bool) -> list[str]:
     """Return issues for a public class symbol."""
     if not require_docstring:
         return []

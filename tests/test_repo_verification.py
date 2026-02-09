@@ -48,7 +48,8 @@ def test_self_govern_task_registry():
 
 def test_output_store_default_path():
     """Output store path must remain the standard location."""
-    assert OUTPUTS_PATH == os.path.join(".governor", "outputs.json")
+    expected = os.path.join(".governor", "outputs.json")
+    assert expected == OUTPUTS_PATH
 
 
 def test_dev_requirements_install_package():
@@ -103,22 +104,16 @@ def _extract_on(data: dict) -> dict | list | str:
 
 def _has_pr_trigger(on_section: dict | list | str) -> bool:
     """Return True if pull_request trigger is configured."""
-    result = False
     if isinstance(on_section, str):
-        result = on_section == "pull_request"
-    elif isinstance(on_section, list):
-        result = "pull_request" in on_section
-    elif isinstance(on_section, dict):
-        result = "pull_request" in on_section
-    return result
+        return on_section == "pull_request"
+    if isinstance(on_section, list | dict):
+        return "pull_request" in on_section
+    return False
 
 
 def _job_has_governor_run(job: dict) -> bool:
     """Return True if a job runs governor.run."""
-    for step in job.get("steps", []):
-        if "run" in step and "governor.run" in step["run"]:
-            return True
-    return False
+    return any("run" in step and "governor.run" in step["run"] for step in job.get("steps", []))
 
 
 def _normalize_paths(value) -> list[str]:
@@ -193,9 +188,12 @@ def _has_self_govern_task(governor_cmd: str, run_cmds: list[str]) -> bool:
     if "SELF-GOVERN" in governor_cmd:
         return True
     for cmd in run_cmds:
-        if "governor.autodiscover" in cmd and "--default-task" in cmd:
-            if "tasks/SELF-GOVERN.md" in cmd:
-                return True
+        if (
+            "governor.autodiscover" in cmd
+            and "--default-task" in cmd
+            and "tasks/SELF-GOVERN.md" in cmd
+        ):
+            return True
     return False
 
 
