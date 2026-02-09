@@ -638,10 +638,7 @@ def _append_duplicate_files(
 
 def _function_fingerprint(node: ast.AST) -> str:
     """Create a normalized fingerprint for a function body."""
-    if isinstance(node, ast.AsyncFunctionDef):
-        cls = ast.AsyncFunctionDef
-    else:
-        cls = ast.FunctionDef
+    cls = ast.AsyncFunctionDef if isinstance(node, ast.AsyncFunctionDef) else ast.FunctionDef
     kwargs = {
         "name": "<fn>",
         "args": node.args,
