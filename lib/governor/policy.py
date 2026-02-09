@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 from .config import Config
@@ -43,7 +44,7 @@ def evaluate_policy(
     """Evaluate policy and return pass/fail with reasons and warnings."""
     reasons: list[str] = []
     warnings: list[str] = []
-    simplicity_config = config.simplicity or {}
+    simplicity_config = dict(config.simplicity or {})
     effective_max_fn = (
         task.max_function_lines
         if task.max_function_lines is not None
@@ -65,21 +66,15 @@ def evaluate_policy(
         reasons.append(f"Too many lines changed: {diff.total_lines} > {config.max_lines_changed}")
 
     if simplicity_config:
-        _append_simplicity_checks(
-            diff,
-            config,
-            repo_root,
-            reasons,
-            warnings,
-            effective_max_fn,
-        )
+        simplicity_config.setdefault("max_function_lines", effective_max_fn)
+        _append_simplicity_checks(diff, simplicity_config, repo_root, reasons, warnings)
     elif effective_max_fn is not None:
         _append_with_severity(
             _check_function_lengths(diff, effective_max_fn, repo_root), reasons, warnings
         )
 
-    _append_docstring_checks(task, diff, config, repo_root, reasons, warnings)
-    _append_comment_ratio(task, diff, config, repo_root, reasons, warnings)
+    _append_docstring_checks(diff, config, repo_root, reasons, warnings)
+    _append_comment_ratio(diff, config, repo_root, reasons, warnings)
     _append_unused_functions(diff, config, repo_root, reasons, warnings)
     _append_unused_files(diff, config, repo_root, reasons, warnings)
     _append_duplicate_files(diff, config, repo_root, reasons, warnings)
@@ -89,42 +84,84 @@ def evaluate_policy(
     return PolicyResult(passed=len(reasons) == 0, reasons=reasons, warnings=warnings)
 
 
+def _iter_changed_python_paths(diff: DiffResult) -> list[str]:
+    """Return changed Python file paths."""
+    return [path for path in diff.changed_files if path.endswith(".py")]
+
+
+def _read_text(repo_root: str, path: str) -> str | None:
+    """Read a repo-relative file and return its contents."""
+    try:
+        with open(os.path.join(repo_root, path), encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def _parse_tree(source: str, path: str) -> ast.Module | None:
+    """Parse Python source into an AST module."""
+    try:
+        return ast.parse(source, filename=path)
+    except SyntaxError:
+        return None
+
+
+def _load_tree(repo_root: str, path: str) -> ast.Module | None:
+    """Load and parse a Python file from the repo."""
+    source = _read_text(repo_root, path)
+    if source is None:
+        return None
+    return _parse_tree(source, path)
+
+
+def _node_length(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int | None:
+    """Return the function length in lines when available."""
+    end_line = getattr(node, "end_lineno", None)
+    if end_line is None:
+        return None
+    return end_line - node.lineno + 1
+
+
+def _iter_function_defs(
+    tree: ast.AST,
+) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Collect function definitions from an AST."""
+    return [
+        node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+
+
+def _long_function_reasons(tree: ast.AST, path: str, max_lines: int) -> list[str]:
+    """Collect max-length findings for functions in a parsed tree."""
+    reasons: list[str] = []
+    for node in _iter_function_defs(tree):
+        length = _node_length(node)
+        if length is None or length <= max_lines:
+            continue
+        func_name = getattr(node, "name", "<anonymous>")
+        reasons.append(
+            "Function too long "
+            f"({length} > {max_lines}): {path}::{func_name} "
+            f"lines {node.lineno}-{node.end_lineno}"
+        )
+    return reasons
+
+
 def _check_function_lengths(diff: DiffResult, max_lines: int, repo_root: str) -> list[str]:
     """Collect reasons for functions exceeding max_lines in changed Python files."""
     reasons: list[str] = []
-    for path in diff.changed_files:
-        if not path.endswith(".py"):
+    for path in _iter_changed_python_paths(diff):
+        tree = _load_tree(repo_root, path)
+        if tree is None:
             continue
-        try:
-            with open(os.path.join(repo_root, path), encoding="utf-8") as f:
-                source = f.read()
-        except FileNotFoundError:
-            continue
-        try:
-            tree = ast.parse(source, filename=path)
-        except SyntaxError:
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                if not hasattr(node, "end_lineno") or node.end_lineno is None:
-                    continue
-                length = node.end_lineno - node.lineno + 1
-                if length <= max_lines:
-                    continue
-                func_name = getattr(node, "name", "<anonymous>")
-                reasons.append(
-                    "Function too long "
-                    f"({length} > {max_lines}): {path}::{func_name} "
-                    f"lines {node.lineno}-{node.end_lineno}"
-                )
+        reasons.extend(_long_function_reasons(tree, path, max_lines))
     return reasons
 
 
 def _parse_simplicity_limits(
-    config: Config, default_max_lines: int | None
+    simplicity: dict[str, object],
 ) -> tuple[dict[str, int | None], str, list[str]]:
     """Parse simplicity settings and return limits, severity, and errors."""
-    simplicity = config.simplicity or {}
     errors: list[str] = []
     severity = str(simplicity.get("severity", "fail"))
     if severity not in ("warn", "fail"):
@@ -132,24 +169,26 @@ def _parse_simplicity_limits(
         severity = "fail"
 
     def _parse_int(key: str, fallback: int | None = None) -> int | None:
+        """Parse a non-negative integer simplicity setting."""
         raw = simplicity.get(key, fallback)
         if raw is None:
             return None
         if isinstance(raw, bool):
             errors.append(f"Invalid simplicity value for {key}: {raw}")
             return None
+        value: int | None
         try:
             value = int(raw)
         except (TypeError, ValueError):
             errors.append(f"Invalid simplicity value for {key}: {raw}")
-            return None
-        if value < 0:
+            value = None
+        if value is not None and value < 0:
             errors.append(f"Invalid simplicity value for {key}: {value}")
-            return None
+            value = None
         return value
 
     limits = {
-        "max_function_lines": _parse_int("max_function_lines", default_max_lines),
+        "max_function_lines": _parse_int("max_function_lines"),
         "max_branches": _parse_int("max_branches"),
         "max_nesting": _parse_int("max_nesting"),
         "max_params": _parse_int("max_params"),
@@ -175,6 +214,7 @@ class _FunctionMetrics(ast.NodeVisitor):
     """Collect simplicity metrics for a single function."""
 
     def __init__(self, root: ast.AST) -> None:
+        """Initialize metric counters for a function."""
         self.root = root
         self.branch_count = 0
         self.max_nesting = 0
@@ -183,27 +223,33 @@ class _FunctionMetrics(ast.NodeVisitor):
         self._depth = 0
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802
+        """Visit the root function definition."""
         if node is self.root:
             self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:  # noqa: N802
+        """Visit the root async function definition."""
         if node is self.root:
             self.generic_visit(node)
 
     def visit_Return(self, node: ast.Return) -> None:  # noqa: N802
+        """Count return statements."""
         self.return_count += 1
         self.generic_visit(node)
 
     def visit_BoolOp(self, node: ast.BoolOp) -> None:  # noqa: N802
+        """Count boolean operators."""
         self.bool_ops += max(0, len(node.values) - 1)
         self.generic_visit(node)
 
     def visit(self, node: ast.AST) -> None:  # noqa: A003
+        """Skip nested function definitions."""
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node is not self.root:
             return
         super().visit(node)
 
     def _visit_branch(self, node: ast.AST) -> None:
+        """Record a branch and update nesting depth."""
         self.branch_count += 1
         self._depth += 1
         self.max_nesting = max(self.max_nesting, self._depth)
@@ -211,27 +257,35 @@ class _FunctionMetrics(ast.NodeVisitor):
         self._depth -= 1
 
     def visit_If(self, node: ast.If) -> None:  # noqa: N802
+        """Handle if-statements."""
         self._visit_branch(node)
 
     def visit_For(self, node: ast.For) -> None:  # noqa: N802
+        """Handle for-loops."""
         self._visit_branch(node)
 
     def visit_While(self, node: ast.While) -> None:  # noqa: N802
+        """Handle while-loops."""
         self._visit_branch(node)
 
     def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
+        """Handle try blocks."""
         self._visit_branch(node)
 
     def visit_With(self, node: ast.With) -> None:  # noqa: N802
+        """Handle with blocks."""
         self._visit_branch(node)
 
     def visit_Match(self, node: ast.Match) -> None:  # noqa: N802
+        """Handle match statements."""
         self._visit_branch(node)
 
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:  # noqa: N802
+        """Handle async for-loops."""
         self._visit_branch(node)
 
     def visit_AsyncWith(self, node: ast.AsyncWith) -> None:  # noqa: N802
+        """Handle async with blocks."""
         self._visit_branch(node)
 
 
@@ -248,75 +302,76 @@ def _count_params(node: ast.AST) -> int:
     return count
 
 
+def _append_limit(
+    findings: list[str],
+    label: str,
+    value: int | None,
+    limit: int | None,
+    location: str,
+) -> None:
+    """Append a simplicity finding when a value exceeds its limit."""
+    if limit is None or value is None:
+        return
+    if value > limit:
+        findings.append(f"Simplicity {label} ({value} > {limit}): {location}")
+
+
+def _simplicity_findings_for_node(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    path: str,
+    limits: dict[str, int | None],
+) -> list[str]:
+    """Collect simplicity findings for a single function node."""
+    findings: list[str] = []
+    location = f"{path}::{node.name}"
+    length = _node_length(node)
+    _append_limit(
+        findings, "max_function_lines", length, limits.get("max_function_lines"), location
+    )
+    params = _count_params(node)
+    _append_limit(findings, "max_params", params, limits.get("max_params"), location)
+    metrics = _FunctionMetrics(node)
+    metrics.visit(node)
+    _append_limit(
+        findings, "max_branches", metrics.branch_count, limits.get("max_branches"), location
+    )
+    _append_limit(findings, "max_nesting", metrics.max_nesting, limits.get("max_nesting"), location)
+    _append_limit(
+        findings, "max_returns", metrics.return_count, limits.get("max_returns"), location
+    )
+    _append_limit(findings, "max_bool_ops", metrics.bool_ops, limits.get("max_bool_ops"), location)
+    return findings
+
+
+def _simplicity_findings_for_tree(
+    tree: ast.AST, path: str, limits: dict[str, int | None]
+) -> list[str]:
+    """Collect simplicity findings for all functions in a parsed tree."""
+    findings: list[str] = []
+    for node in _iter_function_defs(tree):
+        findings.extend(_simplicity_findings_for_node(node, path, limits))
+    return findings
+
+
 def _append_simplicity_checks(
     diff: DiffResult,
-    config: Config,
+    simplicity: dict[str, object],
     repo_root: str,
     errors: list[str],
     warnings: list[str],
-    default_max_lines: int | None,
 ) -> None:
     """Apply simplicity thresholds to changed Python files."""
-    limits, severity, config_errors = _parse_simplicity_limits(config, default_max_lines)
+    limits, severity, config_errors = _parse_simplicity_limits(simplicity)
     if config_errors:
         errors.extend(config_errors)
         return
 
     findings: list[str] = []
-    max_lines = limits.get("max_function_lines")
-    max_branches = limits.get("max_branches")
-    max_nesting = limits.get("max_nesting")
-    max_params = limits.get("max_params")
-    max_returns = limits.get("max_returns")
-    max_bool_ops = limits.get("max_bool_ops")
-
-    for path in diff.changed_files:
-        if not path.endswith(".py"):
+    for path in _iter_changed_python_paths(diff):
+        tree = _load_tree(repo_root, path)
+        if tree is None:
             continue
-        file_path = os.path.join(repo_root, path)
-        try:
-            with open(file_path, encoding="utf-8") as f:
-                source = f.read()
-            tree = ast.parse(source, filename=path)
-        except (FileNotFoundError, SyntaxError):
-            continue
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            if max_lines is not None and hasattr(node, "end_lineno") and node.end_lineno:
-                length = node.end_lineno - node.lineno + 1
-                if length > max_lines:
-                    findings.append(
-                        "Simplicity max_function_lines "
-                        f"({length} > {max_lines}): {path}::{node.name}"
-                    )
-            params = _count_params(node)
-            if max_params is not None and params > max_params:
-                findings.append(
-                    f"Simplicity max_params ({params} > {max_params}): {path}::{node.name}"
-                )
-            metrics = _FunctionMetrics(node)
-            metrics.visit(node)
-            if max_branches is not None and metrics.branch_count > max_branches:
-                findings.append(
-                    "Simplicity max_branches "
-                    f"({metrics.branch_count} > {max_branches}): {path}::{node.name}"
-                )
-            if max_nesting is not None and metrics.max_nesting > max_nesting:
-                findings.append(
-                    "Simplicity max_nesting "
-                    f"({metrics.max_nesting} > {max_nesting}): {path}::{node.name}"
-                )
-            if max_returns is not None and metrics.return_count > max_returns:
-                findings.append(
-                    "Simplicity max_returns "
-                    f"({metrics.return_count} > {max_returns}): {path}::{node.name}"
-                )
-            if max_bool_ops is not None and metrics.bool_ops > max_bool_ops:
-                findings.append(
-                    "Simplicity max_bool_ops "
-                    f"({metrics.bool_ops} > {max_bool_ops}): {path}::{node.name}"
-                )
+        findings.extend(_simplicity_findings_for_tree(tree, path, limits))
 
     _append_with_severity(findings, errors, warnings, severity)
 
@@ -334,7 +389,6 @@ def _append_with_severity(
 
 
 def _append_docstring_checks(
-    task: Task,
     diff: DiffResult,
     config: Config,
     repo_root: str,
@@ -345,27 +399,19 @@ def _append_docstring_checks(
     if not config.docstring_required:
         return
     findings: list[str] = []
-    for path in diff.changed_files:
-        if not path.endswith(".py"):
+    for path in _iter_changed_python_paths(diff):
+        tree = _load_tree(repo_root, path)
+        if tree is None:
             continue
-        file_path = os.path.join(repo_root, path)
-        try:
-            with open(file_path, encoding="utf-8") as f:
-                source = f.read()
-            tree = ast.parse(source, filename=path)
-        except (FileNotFoundError, SyntaxError):
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not ast.get_docstring(
-                node, clean=False
-            ):
-                func_name = getattr(node, "name", "<anonymous>")
-                findings.append(f"Missing docstring: {path}::{func_name}")
+        for node in _iter_function_defs(tree):
+            if ast.get_docstring(node, clean=False):
+                continue
+            func_name = getattr(node, "name", "<anonymous>")
+            findings.append(f"Missing docstring: {path}::{func_name}")
     _append_with_severity(findings, errors, warnings, config.docstring_severity)
 
 
 def _append_comment_ratio(
-    task: Task,
     diff: DiffResult,
     config: Config,
     repo_root: str,
@@ -376,14 +422,9 @@ def _append_comment_ratio(
     if config.min_comment_ratio is None:
         return
     findings: list[str] = []
-    for path in diff.changed_files:
-        if not path.endswith(".py"):
-            continue
-        file_path = os.path.join(repo_root, path)
-        try:
-            with open(file_path, encoding="utf-8") as f:
-                source = f.read()
-        except FileNotFoundError:
+    for path in _iter_changed_python_paths(diff):
+        source = _read_text(repo_root, path)
+        if source is None:
             continue
         ratio = _comment_ratio(source)
         if ratio is None:
@@ -401,13 +442,17 @@ def _comment_ratio(source: str) -> float | None:
     comment_lines = 0
     code_lines = 0
     try:
-        for tok in tokenize.generate_tokens(StringIO(source).readline):
-            if tok.type == tokenize.COMMENT:
+        tokens = tokenize.generate_tokens(StringIO(source).readline)
+        for tok in tokens:
+            tok_type = tok.type
+            if tok_type == tokenize.COMMENT:
                 comment_lines += 1
-            elif tok.type in (tokenize.NL, tokenize.NEWLINE):
                 continue
-            elif tok.type not in (tokenize.INDENT, tokenize.DEDENT):
-                code_lines += 1
+            if tok_type in (tokenize.NL, tokenize.NEWLINE):
+                continue
+            if tok_type in (tokenize.INDENT, tokenize.DEDENT):
+                continue
+            code_lines += 1
     except tokenize.TokenError:
         return None
     return comment_lines / max(1, code_lines)
@@ -424,19 +469,14 @@ def _append_unused_functions(
     if not config.detect_unused_functions:
         return
     findings: list[str] = []
-    for path in diff.changed_files:
-        if not path.endswith(".py") or _is_test_path(path):
+    for path in _iter_changed_python_paths(diff):
+        if _is_test_path(path):
             continue
-        file_path = os.path.join(repo_root, path)
-        try:
-            with open(file_path, encoding="utf-8") as f:
-                source = f.read()
-            tree = ast.parse(source, filename=path)
-        except (FileNotFoundError, SyntaxError):
+        tree = _load_tree(repo_root, path)
+        if tree is None:
             continue
-        func_names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-        for name in func_names:
-            if _is_unused_symbol(name, file_path, repo_root):
+        for name in _module_function_names(tree):
+            if _is_unused_symbol(name, repo_root):
                 findings.append(f"Unused function: {path}::{name}")
     _append_with_severity(findings, errors, warnings, config.unused_function_severity)
 
@@ -452,12 +492,11 @@ def _append_unused_files(
     if not config.detect_unused_files:
         return
     findings: list[str] = []
-    for path in diff.changed_files:
-        if not path.endswith(".py") or path.endswith("__init__.py") or _is_test_path(path):
+    for path in _iter_changed_python_paths(diff):
+        if path.endswith("__init__.py") or _is_test_path(path):
             continue
-        file_path = os.path.join(repo_root, path)
         base = os.path.splitext(os.path.basename(path))[0]
-        if _is_file_unused(base, file_path, repo_root):
+        if _is_file_unused(base, repo_root):
             findings.append(f"Possibly unused file: {path}")
     _append_with_severity(findings, errors, warnings, config.unused_file_severity)
 
@@ -470,41 +509,56 @@ def _is_test_path(path: str) -> bool:
     return Path(path).name.startswith("test_")
 
 
-def _is_unused_symbol(name: str, file_path: str, repo_root: str) -> bool:
+def _module_function_names(tree: ast.AST) -> list[str]:
+    """Return module-level function names."""
+    names: list[str] = []
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            names.append(node.name)
+    return names
+
+
+def _read_text_file(path: str) -> str | None:
+    """Read file contents from an absolute path."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def _iter_python_files(repo_root: str) -> Iterator[str]:
+    """Yield Python file paths under the repo root."""
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [d for d in dirs if d not in _IGNORE_DIRS]
+        for fname in files:
+            if fname.endswith(".py"):
+                yield os.path.join(root, fname)
+
+
+def _is_unused_symbol(name: str, repo_root: str) -> bool:
     """Heuristic: symbol unused if its name occurs only once across repo files."""
     count = 0
-    for root, _dirs, files in os.walk(repo_root):
-        for fname in files:
-            if not fname.endswith(".py"):
-                continue
-            fpath = os.path.join(root, fname)
-            try:
-                with open(fpath, encoding="utf-8") as f:
-                    text = f.read()
-            except FileNotFoundError:
-                continue
-            count += text.count(name)
-            if count > 1:
-                return False
+    for fpath in _iter_python_files(repo_root):
+        text = _read_text_file(fpath)
+        if text is None:
+            continue
+        count += text.count(name)
+        if count > 1:
+            return False
     return True
 
 
-def _is_file_unused(stem: str, file_path: str, repo_root: str) -> bool:
+def _is_file_unused(stem: str, repo_root: str) -> bool:
     """Heuristic: file unused if its stem occurs only once across repo files."""
     count = 0
-    for root, _dirs, files in os.walk(repo_root):
-        for fname in files:
-            if not fname.endswith(".py"):
-                continue
-            fpath = os.path.join(root, fname)
-            try:
-                with open(fpath, encoding="utf-8") as f:
-                    text = f.read()
-            except FileNotFoundError:
-                continue
-            count += text.count(stem)
-            if count > 1:
-                return False
+    for fpath in _iter_python_files(repo_root):
+        text = _read_text_file(fpath)
+        if text is None:
+            continue
+        count += text.count(stem)
+        if count > 1:
+            return False
     return True
 
 

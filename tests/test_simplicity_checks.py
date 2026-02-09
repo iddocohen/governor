@@ -25,11 +25,12 @@ def _task() -> Task:
 
 def _diff(paths: list[str]) -> DiffResult:
     """Create a diff result for the given paths."""
+    unique_paths = list(dict.fromkeys(paths))
     return DiffResult(
-        changed_files=paths,
-        total_added=len(paths),
+        changed_files=unique_paths,
+        total_added=len(unique_paths),
         total_removed=0,
-        changed_lines={path: {1} for path in paths},
+        changed_lines={path: {1} for path in unique_paths},
     )
 
 
