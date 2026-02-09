@@ -2,7 +2,7 @@ import json
 import os
 
 from governor.diff import DiffResult
-from governor.evidence import new_run_id, write_evidence
+from governor.evidence import EvidenceInputs, new_run_id, write_evidence
 from governor.gates import GateResult
 from governor.outputs import OutputStore
 from governor.policy import PolicyResult
@@ -40,7 +40,7 @@ def _write_evidence(tmp_path, run_id, retention=None):
     """Write evidence and return its path and data."""
     evidence_dir = tmp_path / ".governor" / "evidence"
     os.makedirs(evidence_dir, exist_ok=True)
-    path = write_evidence(
+    inputs = EvidenceInputs(
         task=_make_task(),
         diff=_make_diff(),
         policy=PolicyResult(passed=True, reasons=[], warnings=[]),
@@ -48,9 +48,8 @@ def _write_evidence(tmp_path, run_id, retention=None):
         render_events=[],
         outputs_path="/tmp/outputs.json",
         run_id=run_id,
-        retention=retention,
-        evidence_dir=str(evidence_dir),
     )
+    path = write_evidence(inputs, retention=retention, evidence_dir=str(evidence_dir))
     with open(path, encoding="utf-8") as f:
         return path, json.load(f)
 

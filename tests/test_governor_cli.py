@@ -160,7 +160,7 @@ def test_run_governor_invokes_diff_gates_and_evidence(monkeypatch, tmp_path):
     assert called["diff"] == ("BASE123", "HEAD456", str(tmp_path))
     assert called["gates"][0] == ["tests"]
     assert called["gates"][2] == str(tmp_path)
-    assert called["evidence"]["outputs_path"].endswith("outputs.json")
+    assert called["evidence"]["inputs"].outputs_path.endswith("outputs.json")
     assert (tmp_path / "outputs.json").exists()
     assert os.environ["GOV_BASE_SHA"] == "BASE123"
     assert os.environ["GOV_HEAD_SHA"] == "HEAD456"

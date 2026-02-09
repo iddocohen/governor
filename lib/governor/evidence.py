@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import platform
@@ -14,6 +15,19 @@ from .policy import PolicyResult
 from .tasks import Task
 
 EVIDENCE_DIR = os.path.join(".governor", "evidence")
+
+
+@dataclasses.dataclass
+class EvidenceInputs:
+    """Inputs for evidence bundle generation."""
+
+    task: Task
+    diff: DiffResult
+    policy: PolicyResult
+    gates: list[GateResult]
+    render_events: list[dict[str, Any]]
+    outputs_path: str
+    run_id: str
 
 
 def _env_info() -> dict[str, Any]:
@@ -38,15 +52,14 @@ def _ensure_dir(path: str) -> None:
 
 def _parse_positive_int(value: Any) -> int | None:
     """Parse a positive integer or return None."""
-    if value is None:
+    if value is None or isinstance(value, bool):
         return None
-    if isinstance(value, bool):
-        return None
+    parsed: int | None
     try:
         parsed = int(value)
     except (TypeError, ValueError):
-        return None
-    if parsed < 1:
+        parsed = None
+    if parsed is None or parsed < 1:
         return None
     return parsed
 
@@ -153,13 +166,7 @@ def new_run_id() -> str:
 
 
 def write_evidence(
-    task: Task,
-    diff: DiffResult,
-    policy: PolicyResult,
-    gates: list[GateResult],
-    render_events: list[dict[str, Any]],
-    outputs_path: str,
-    run_id: str,
+    inputs: EvidenceInputs,
     retention: dict[str, Any] | None = None,
     evidence_dir: str | None = None,
 ) -> str:
@@ -168,21 +175,21 @@ def write_evidence(
     _ensure_dir(evidence_dir)
     evidence = {
         "schema_version": 1,
-        "run_id": run_id,
-        "task": dataclass_to_dict(task),
+        "run_id": inputs.run_id,
+        "task": dataclass_to_dict(inputs.task),
         "diff": {
-            "changed_files": diff.changed_files,
-            "total_added": diff.total_added,
-            "total_removed": diff.total_removed,
-            "total_lines": diff.total_lines,
+            "changed_files": inputs.diff.changed_files,
+            "total_added": inputs.diff.total_added,
+            "total_removed": inputs.diff.total_removed,
+            "total_lines": inputs.diff.total_lines,
         },
-        "policy": policy.to_dict(),
-        "gates": [gate_to_dict(g) for g in gates],
-        "render_events": render_events,
-        "outputs_path": outputs_path,
+        "policy": inputs.policy.to_dict(),
+        "gates": [gate_to_dict(g) for g in inputs.gates],
+        "render_events": inputs.render_events,
+        "outputs_path": inputs.outputs_path,
         "environment": _env_info(),
     }
-    filename = f"{task.task_id}.{run_id}.json"
+    filename = f"{inputs.task.task_id}.{inputs.run_id}.json"
     path = os.path.join(evidence_dir, filename)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(evidence, f, indent=2, sort_keys=True)
