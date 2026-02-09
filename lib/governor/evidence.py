@@ -222,4 +222,8 @@ def dataclass_to_dict(task: Task) -> dict[str, Any]:
         "acceptance_criteria": task.acceptance_criteria,
         "outputs": task.outputs,
         "max_function_lines": task.max_function_lines,
+        "max_files_changed": task.max_files_changed,
+        "max_lines_changed": task.max_lines_changed,
+        "max_lines_added": task.max_lines_added,
+        "max_lines_removed": task.max_lines_removed,
     }

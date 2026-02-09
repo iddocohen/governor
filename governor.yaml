@@ -1,12 +1,25 @@
 schema_version: 1
 max_files_changed: 25
 max_lines_changed: 800
+max_lines_added: 600
+max_lines_removed: 600
 # Optional function length limit (lines); set to 50 for Governor itself
 max_function_lines: 50
 evidence_retention:
   enabled: true
   max_total: 200
   max_per_task: 50
+public_api:
+  require_docstring: true
+  require_type_hints: true
+  require_tests: true
+  include_tests: false
+slop_diff_heuristics:
+  forbid_todos: true
+  forbid_debug_prints: true
+  forbid_commented_code: true
+  duplicate_block_min_lines: 4
+  duplicate_block_max_occurrences: 1
 docstring_required:
   value: true
   severity: fail
@@ -47,7 +60,9 @@ gates:
   tests: "pytest"
   ruff_strict: "python -m governor.quality_gate --gate ruff_strict"
   docstrings: "python -m governor.quality_gate --gate docstrings"
+  doc_public_symbols: "python -m governor.quality_gate --gate doc_public_symbols"
   complexity: "python -m governor.quality_gate --gate complexity"
+  slop_diff_heuristics: "python -m governor.quality_gate --gate slop_diff_heuristics"
   coverage: "pytest --cov=lib --cov=tests --cov-fail-under=70"
 
 task_defaults:
@@ -71,7 +86,9 @@ task_defaults:
     - tests
     - ruff_strict
     - docstrings
+    - doc_public_symbols
     - complexity
+    - slop_diff_heuristics
     - coverage
   optional_gates: []
   acceptance_criteria: []
@@ -84,6 +101,8 @@ risk_profiles:
       - format
       - lint
       - tests
+      - doc_public_symbols
+      - slop_diff_heuristics
   medium:
     risk_level: medium
     required_gates:
@@ -92,7 +111,9 @@ risk_profiles:
       - tests
       - ruff_strict
       - docstrings
+      - doc_public_symbols
       - complexity
+      - slop_diff_heuristics
   high:
     risk_level: high
     required_gates:
@@ -101,7 +122,9 @@ risk_profiles:
       - tests
       - ruff_strict
       - docstrings
+      - doc_public_symbols
       - complexity
+      - slop_diff_heuristics
       - coverage
 
 tasks:
@@ -114,7 +137,9 @@ tasks:
       - tests
       - ruff_strict
       - docstrings
+      - doc_public_symbols
       - complexity
+      - slop_diff_heuristics
       - coverage
     acceptance_criteria:
       - Governor runs in CI and produces evidence

@@ -46,6 +46,10 @@ def test_diff_and_policy(tmp_path):
         acceptance_criteria=[],
         outputs={},
         max_function_lines=None,
+        max_files_changed=None,
+        max_lines_changed=None,
+        max_lines_added=None,
+        max_lines_removed=None,
         body="",
     )
     config = Config(max_files_changed=5, max_lines_changed=5)
@@ -56,3 +60,8 @@ def test_diff_and_policy(tmp_path):
     policy2 = evaluate_policy(task, diff, config2, repo_root=str(repo))
     assert not policy2.passed
     assert any("Too many lines" in r for r in policy2.reasons)
+
+    config3 = Config(max_lines_added=1, max_lines_removed=5)
+    policy3 = evaluate_policy(task, diff, config3, repo_root=str(repo))
+    assert not policy3.passed
+    assert any("Too many lines added" in r for r in policy3.reasons)

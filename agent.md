@@ -6,6 +6,8 @@
 - Avoid new dependencies; prefer the Python standard library. If a dependency is unavoidable, pin its exact version.
 - Prefer short, composable functions with explicit inputs/outputs.
 - Avoid slop: remove unused code, keep functions simple, ensure docstrings and tests accompany new public logic.
+- Do not add TODO/FIXME/XXX markers, debug prints, or commented-out code blocks in changes.
+- New public APIs must include docstrings and type hints; add tests alongside the change.
 - Whenever `governor.yaml` changes, update `docs/governor-schema.json` to reflect the new configuration schema.
 
 ## Testing Rules

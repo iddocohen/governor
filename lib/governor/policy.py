@@ -38,6 +38,52 @@ def _matches_forbidden(path: str, forbidden: list[str]) -> bool:
     return any(path == f or path.startswith(f.rstrip("/") + "/") for f in forbidden)
 
 
+def _effective_limit(task_value: int | None, config_value: int | None) -> int | None:
+    """Return a task override when present, otherwise the config value."""
+    return config_value if task_value is None else task_value
+
+
+def _policy_limits(task: Task, config: Config) -> dict[str, int | None]:
+    """Compute effective diff budgets for policy checks."""
+    return {
+        "max_files_changed": _effective_limit(task.max_files_changed, config.max_files_changed),
+        "max_lines_changed": _effective_limit(task.max_lines_changed, config.max_lines_changed),
+        "max_lines_added": _effective_limit(task.max_lines_added, config.max_lines_added),
+        "max_lines_removed": _effective_limit(task.max_lines_removed, config.max_lines_removed),
+    }
+
+
+def _append_path_violations(task: Task, diff: DiffResult, reasons: list[str]) -> None:
+    """Append path allow/deny violations."""
+    for path in diff.changed_files:
+        if not _within_allowed(path, task.allowed_paths):
+            reasons.append(f"Path not allowed: {path}")
+        if _matches_forbidden(path, task.forbidden_paths):
+            reasons.append(f"Path forbidden: {path}")
+
+
+def _append_diff_budget_violations(
+    diff: DiffResult, limits: dict[str, int | None], reasons: list[str]
+) -> None:
+    """Append diff size violations based on configured limits."""
+    max_files_changed = limits["max_files_changed"]
+    max_lines_changed = limits["max_lines_changed"]
+    max_lines_added = limits["max_lines_added"]
+    max_lines_removed = limits["max_lines_removed"]
+
+    if max_files_changed is not None and len(diff.changed_files) > max_files_changed:
+        reasons.append(f"Too many files changed: {len(diff.changed_files)} > {max_files_changed}")
+
+    if max_lines_changed is not None and diff.total_lines > max_lines_changed:
+        reasons.append(f"Too many lines changed: {diff.total_lines} > {max_lines_changed}")
+
+    if max_lines_added is not None and diff.total_added > max_lines_added:
+        reasons.append(f"Too many lines added: {diff.total_added} > {max_lines_added}")
+
+    if max_lines_removed is not None and diff.total_removed > max_lines_removed:
+        reasons.append(f"Too many lines removed: {diff.total_removed} > {max_lines_removed}")
+
+
 def evaluate_policy(
     task: Task, diff: DiffResult, config: Config, repo_root: str = "."
 ) -> PolicyResult:
@@ -50,20 +96,8 @@ def evaluate_policy(
         if task.max_function_lines is not None
         else config.max_function_lines
     )
-
-    for path in diff.changed_files:
-        if not _within_allowed(path, task.allowed_paths):
-            reasons.append(f"Path not allowed: {path}")
-        if _matches_forbidden(path, task.forbidden_paths):
-            reasons.append(f"Path forbidden: {path}")
-
-    if len(diff.changed_files) > config.max_files_changed:
-        reasons.append(
-            f"Too many files changed: {len(diff.changed_files)} > {config.max_files_changed}"
-        )
-
-    if diff.total_lines > config.max_lines_changed:
-        reasons.append(f"Too many lines changed: {diff.total_lines} > {config.max_lines_changed}")
+    _append_path_violations(task, diff, reasons)
+    _append_diff_budget_violations(diff, _policy_limits(task, config), reasons)
 
     if simplicity_config:
         simplicity_config.setdefault("max_function_lines", effective_max_fn)

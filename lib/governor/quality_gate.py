@@ -4,14 +4,16 @@ import argparse
 import os
 import subprocess
 
+from .config import load_config
 from .diff import compute_diff
+from .slop_checks import public_symbol_issues, slop_diff_issues
 
 GATE_CONFIG = {
     "ruff_strict": {
         "args": [
             "ruff",
             "--select",
-            "E,F,I,B,UP,C4,PLW,RET,SIM",
+            "E,F,I,B,UP,C4,PLW,RET,SIM,ARG,DTZ,PIE,RUF,ISC,ICN",
         ],
     },
     "docstrings": {
@@ -20,12 +22,17 @@ GATE_CONFIG = {
     "complexity": {
         "args": ["ruff", "--select", "C90"],
     },
+    "doc_public_symbols": {
+        "custom": "public_api",
+    },
+    "slop_diff_heuristics": {
+        "custom": "slop_diff",
+    },
 }
 
 
-def _changed_py_files(base_sha: str, head_sha: str, repo_root: str) -> list[str]:
+def _changed_py_files(diff) -> list[str]:
     """Return changed Python files between base and head within repo_root."""
-    diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
     return [p for p in diff.changed_files if p.endswith(".py")]
 
 
@@ -39,15 +46,64 @@ def _run_cmd(cmd: list[str]) -> int:
     return proc.returncode
 
 
+def _merge_settings(base: dict, override: dict | None) -> dict:
+    """Merge override settings into base settings."""
+    merged = dict(base or {})
+    merged.update(override or {})
+    return merged
+
+
+def _task_settings(task_id: str | None, config) -> dict:
+    """Return merged task settings for a task id."""
+    if not task_id:
+        return {}
+    tasks = config.tasks or {}
+    if task_id not in tasks:
+        return {}
+    spec = dict(tasks.get(task_id) or {})
+    merged = dict(config.task_defaults or {})
+    risk_profile = spec.get("risk_profile")
+    if risk_profile:
+        merged.update((config.risk_profiles or {}).get(risk_profile, {}))
+    merged.update(spec)
+    return merged
+
+
+def _run_custom_gate(custom: str, diff, repo_root: str, config) -> int:
+    """Run custom gate logic for diff-scoped checks."""
+    task_settings = _task_settings(os.environ.get("GOV_TASK_ID"), config)
+    if custom == "public_api":
+        settings = _merge_settings(config.public_api, task_settings.get("public_api"))
+        issues = public_symbol_issues(diff, repo_root, settings)
+    elif custom == "slop_diff":
+        settings = _merge_settings(
+            config.slop_diff_heuristics, task_settings.get("slop_diff_heuristics")
+        )
+        issues = slop_diff_issues(diff, repo_root, settings)
+    else:
+        raise SystemExit(f"Unknown custom gate: {custom}")
+    if not issues:
+        print("No issues detected; gate passed")
+        return 0
+    for issue in issues:
+        print(issue)
+    return 1
+
+
 def run_gate(gate: str, base_sha: str, head_sha: str, repo_root: str) -> int:
     """Execute a configured gate against changed Python files."""
     if gate not in GATE_CONFIG:
         raise SystemExit(f"Unknown gate: {gate}")
-    files = _changed_py_files(base_sha, head_sha, repo_root)
+    diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
+    config = load_config()
+    entry = GATE_CONFIG[gate]
+    if "custom" in entry:
+        return _run_custom_gate(entry["custom"], diff, repo_root, config)
+    files = _changed_py_files(diff)
     if not files:
         print("No changed Python files; skipping gate")
         return 0
-    cmd = GATE_CONFIG[gate]["args"] + files
+    cmd = entry["args"] + files
     return _run_cmd(cmd)
 
 

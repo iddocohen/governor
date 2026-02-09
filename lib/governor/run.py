@@ -165,6 +165,7 @@ def _execute_run(
     base_sha, head_sha = _resolve_shas(base_sha, head_sha)
     os.environ["GOV_BASE_SHA"] = base_sha
     os.environ["GOV_HEAD_SHA"] = head_sha
+    os.environ["GOV_TASK_ID"] = state.task.task_id
 
     diff = compute_diff(base_sha, head_sha, repo_root=state.repo_root)
     policy = evaluate_policy(state.task, diff, state.config, repo_root=state.repo_root)

@@ -22,6 +22,10 @@ def _make_task() -> Task:
         acceptance_criteria=[],
         outputs={},
         max_function_lines=None,
+        max_files_changed=None,
+        max_lines_changed=None,
+        max_lines_added=None,
+        max_lines_removed=None,
         body="",
     )
 

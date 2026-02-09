@@ -35,6 +35,7 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 
 ## Policy config (governor.yaml)
 - `max_files_changed`, `max_lines_changed`: global caps on diff size.
+- `max_lines_added`, `max_lines_removed`: optional caps for added/removed lines.
 - `max_function_lines`: optional limit for Python functions (lines = `end_lineno - lineno + 1`). Only functions touched in the diff are checked. Defaults to `50` for this repo; set to `null` to disable.
 - Severity-per-key: keys that support severities accept either a bare value or an object with `value` and `severity` (`warn` or `fail`). If severity is omitted, it defaults to `fail`. Example: `docstring_required: { value: true, severity: warn }`.
 - `docstring_required`: require docstrings on functions (supports severity).
@@ -46,12 +47,15 @@ Optional: specify repo root if not `.` with `--repo-root <path>`.
 - `detect_duplicate_folders`: flag changed folders whose full contents match another folder.
 - `simplicity`: apply deterministic simplicity limits (max branches, nesting, params, returns, bool ops).
 - `evidence_retention`: keep only the newest evidence bundles (max_total/max_per_task).
+- `public_api`: require docstrings/type hints/tests for new public symbols (diff-scoped).
+- `slop_diff_heuristics`: forbid TODO/FIXME/XXX, debug prints, commented-out code, and duplicate blocks in changed lines.
 - `gates`: command strings for format/lint/tests (order matters).
 - Optional gates: add `optional_gates` in the task registry; failures become warnings only.
 
 ## Task registry (governor.yaml)
 - Tasks are defined under `tasks:` in `governor.yaml` and can reuse `task_defaults` and `risk_profiles`.
 - Task bodies can be inline (`body: |`) or stored in a separate Markdown file referenced by `body_path`.
+- Task specs may override diff budgets and anti-slop settings (`max_lines_*`, `public_api`, `slop_diff_heuristics`) as needed.
 
 Config schema: see `docs/governor-schema.json` (JSON Schema 2020-12). Keep this in sync whenever you add/change config fields.
 
@@ -85,7 +89,9 @@ It uploads `.governor/evidence/*.json` and `.governor/outputs.json` as artifacts
 - `lint`: ruff .
 - `ruff_strict`: ruff with stricter rule set on changed Python files.
 - `docstrings`: ruff docstring rules on changed Python files (severity fail).
+- `doc_public_symbols`: AST-based public API hygiene on changed Python files.
 - `complexity`: ruff complexity rules on changed Python files.
+- `slop_diff_heuristics`: diff-scoped slop guard (TODO/FIXME, debug prints, duplication).
 - `tests`: pytest
 - `coverage`: pytest with coverage (cov-fail-under=70) across repo.
 

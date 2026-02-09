@@ -31,6 +31,8 @@ class Config:
     schema_version: int = 1
     max_files_changed: int = 25
     max_lines_changed: int = 800
+    max_lines_added: int | None = None
+    max_lines_removed: int | None = None
     max_function_lines: int | None = None
     docstring_required: bool = False
     docstring_severity: str = "fail"
@@ -48,6 +50,8 @@ class Config:
     duplicate_folder_severity: str = "fail"
     simplicity: dict[str, Any] = dataclasses.field(default_factory=dict)
     evidence_retention: dict[str, Any] = dataclasses.field(default_factory=dict)
+    public_api: dict[str, Any] = dataclasses.field(default_factory=dict)
+    slop_diff_heuristics: dict[str, Any] = dataclasses.field(default_factory=dict)
     gates: dict[str, str] = dataclasses.field(
         default_factory=lambda: {
             "format": "black --check .",
@@ -74,6 +78,14 @@ class Config:
             schema_version=int(data.get("schema_version", 1)),
             max_files_changed=int(data.get("max_files_changed", 25)),
             max_lines_changed=int(data.get("max_lines_changed", 800)),
+            max_lines_added=(
+                int(data["max_lines_added"]) if data.get("max_lines_added") is not None else None
+            ),
+            max_lines_removed=(
+                int(data["max_lines_removed"])
+                if data.get("max_lines_removed") is not None
+                else None
+            ),
             max_function_lines=(
                 int(data["max_function_lines"]) if data.get("max_function_lines") else None
             ),
@@ -94,6 +106,8 @@ class Config:
             gates=dict(data.get("gates", {})) or cls().gates,
             simplicity=dict(data.get("simplicity", {})),
             evidence_retention=dict(data.get("evidence_retention", {})),
+            public_api=dict(data.get("public_api", {})),
+            slop_diff_heuristics=dict(data.get("slop_diff_heuristics", {})),
             task_defaults=dict(data.get("task_defaults", {})),
             risk_profiles=dict(data.get("risk_profiles", {})),
             tasks=dict(data.get("tasks", {})),

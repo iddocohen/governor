@@ -22,6 +22,10 @@ class Task:
     acceptance_criteria: list[str]
     outputs: dict[str, Any]
     max_function_lines: int | None
+    max_files_changed: int | None
+    max_lines_changed: int | None
+    max_lines_added: int | None
+    max_lines_removed: int | None
     body: str
 
 
@@ -74,6 +78,18 @@ def load_task(path: str) -> Task:
         outputs=dict(meta.get("outputs") or {}),
         max_function_lines=(
             int(meta["max_function_lines"]) if meta.get("max_function_lines") else None
+        ),
+        max_files_changed=(
+            int(meta["max_files_changed"]) if meta.get("max_files_changed") is not None else None
+        ),
+        max_lines_changed=(
+            int(meta["max_lines_changed"]) if meta.get("max_lines_changed") is not None else None
+        ),
+        max_lines_added=(
+            int(meta["max_lines_added"]) if meta.get("max_lines_added") is not None else None
+        ),
+        max_lines_removed=(
+            int(meta["max_lines_removed"]) if meta.get("max_lines_removed") is not None else None
         ),
         body=body,
     )
@@ -189,6 +205,24 @@ def load_task_from_registry(task_id: str, config: Config, repo_root: str = ".") 
         outputs=dict(merged.get("outputs") or {}),
         max_function_lines=(
             int(merged["max_function_lines"]) if merged.get("max_function_lines") else None
+        ),
+        max_files_changed=(
+            int(merged["max_files_changed"])
+            if merged.get("max_files_changed") is not None
+            else None
+        ),
+        max_lines_changed=(
+            int(merged["max_lines_changed"])
+            if merged.get("max_lines_changed") is not None
+            else None
+        ),
+        max_lines_added=(
+            int(merged["max_lines_added"]) if merged.get("max_lines_added") is not None else None
+        ),
+        max_lines_removed=(
+            int(merged["max_lines_removed"])
+            if merged.get("max_lines_removed") is not None
+            else None
         ),
         body=body,
     )

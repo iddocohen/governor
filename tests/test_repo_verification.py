@@ -60,6 +60,16 @@ def test_required_gates_configured():
     assert "ruff" in config.gates["lint"]
     assert "tests" in config.gates
     assert "pytest" in config.gates["tests"]
+    assert "doc_public_symbols" in config.gates
+    assert "slop_diff_heuristics" in config.gates
+
+
+def test_self_govern_includes_anti_slop_gates():
+    """SELF-GOVERN should require the anti-slop gates."""
+    config = load_config()
+    task = load_task_from_registry("SELF-GOVERN", config, repo_root=".")
+    assert "doc_public_symbols" in task.required_gates
+    assert "slop_diff_heuristics" in task.required_gates
 
 
 def _load_workflow(path: Path) -> dict:

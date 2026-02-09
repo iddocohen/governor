@@ -13,6 +13,10 @@ def test_parses_severity_dicts():
         "detect_duplicate_folders": {"value": False, "severity": "fail"},
         "simplicity": {"max_branches": 2, "severity": "warn"},
         "evidence_retention": {"enabled": True, "max_total": 10, "max_per_task": 5},
+        "max_lines_added": 10,
+        "max_lines_removed": 12,
+        "public_api": {"require_docstring": True, "require_type_hints": True},
+        "slop_diff_heuristics": {"forbid_todos": True, "duplicate_block_min_lines": 3},
     }
     cfg = Config.from_dict(data)
     assert cfg.docstring_required is True
@@ -35,3 +39,9 @@ def test_parses_severity_dicts():
     assert cfg.evidence_retention["enabled"] is True
     assert cfg.evidence_retention["max_total"] == 10
     assert cfg.evidence_retention["max_per_task"] == 5
+    assert cfg.max_lines_added == 10
+    assert cfg.max_lines_removed == 12
+    assert cfg.public_api["require_docstring"] is True
+    assert cfg.public_api["require_type_hints"] is True
+    assert cfg.slop_diff_heuristics["forbid_todos"] is True
+    assert cfg.slop_diff_heuristics["duplicate_block_min_lines"] == 3
