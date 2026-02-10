@@ -5,6 +5,7 @@ from governor.diff import DiffSummary
 
 
 def test_public_api_without_tests_warns() -> None:
+    """Warn when public API changes lack tests."""
     snapshot = {"mod.py": "def public_func():\n    return 1\n"}
     diff = DiffSummary(
         changed_files=["mod.py"],

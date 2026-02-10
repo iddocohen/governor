@@ -5,6 +5,7 @@ from governor.diagnostics.model import Diagnostic, DiagnosticLocation
 
 
 def test_sorting_by_severity_category_and_location() -> None:
+    """Ensure diagnostics are ordered deterministically."""
     diagnostics = [
         Diagnostic(
             code="GOV_B",
@@ -37,6 +38,7 @@ def test_sorting_by_severity_category_and_location() -> None:
 
 
 def test_limit_per_category() -> None:
+    """Ensure per-category limits truncate output deterministically."""
     diagnostics = [
         Diagnostic(
             code="GOV_ONE",

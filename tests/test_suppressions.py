@@ -5,6 +5,7 @@ from governor.diff import DiffSummary
 
 
 def test_noqa_requires_justification() -> None:
+    """Require justification for new noqa suppressions."""
     snapshot = {"mod.py": "x = 1  # noqa\n"}
     diff = DiffSummary(
         changed_files=["mod.py"],
@@ -28,6 +29,7 @@ def test_noqa_requires_justification() -> None:
 
 
 def test_type_ignore_requires_justification() -> None:
+    """Require justification for new type: ignore suppressions."""
     snapshot = {"mod.py": "value = 1  # type: ignore\n"}
     diff = DiffSummary(
         changed_files=["mod.py"],

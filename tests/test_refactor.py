@@ -19,6 +19,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def test_refactor_like_and_hotspot(tmp_path: Path) -> None:
+    """Detect refactor-like rename and hotspot warning."""
     _git(tmp_path, "init")
     _git(tmp_path, "config", "user.email", "test@example.com")
     _git(tmp_path, "config", "user.name", "Test User")

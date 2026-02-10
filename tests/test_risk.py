@@ -5,14 +5,14 @@ from governor.diff import DiffSummary
 
 
 def test_risk_diagnostics_include_churn_spread_entropy_and_dirs() -> None:
+    """Compute churn and spread diagnostics for diff signals."""
     diff = DiffSummary(
-        changed_files=["lib/a.py", "lib/b.py", "docs/readme.md"],
+        changed_files=["lib/a.py", "src/b.py"],
         total_added=120,
         total_removed=80,
         file_stats={
             "lib/a.py": (60, 10),
-            "lib/b.py": (40, 20),
-            "docs/readme.md": (20, 50),
+            "src/b.py": (40, 20),
         },
         added_lines={},
         removed_lines={},

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fnmatch
 import math
 from typing import Any
 
@@ -28,25 +29,38 @@ def _entropy(changes: list[int]) -> float:
     return entropy
 
 
-def collect_risk_diagnostics(
-    diff: DiffSummary, settings: dict[str, Any]
-) -> tuple[list[Diagnostic], RiskSignals]:
-    """Collect risk diagnostics from diff churn and entropy."""
-    churn_file_warn = int(settings.get("churn_file_warn", 200))
-    churn_file_error = int(settings.get("churn_file_error", 400))
-    spread_warn = int(settings.get("spread_warn", 15))
-    spread_error = int(settings.get("spread_error", 30))
-    entropy_warn = float(settings.get("entropy_warn", 1.3))
-    entropy_error = float(settings.get("entropy_error", 2.2))
-    dir_spread_warn = int(settings.get("dir_spread_warn", 6))
-    dir_spread_error = int(settings.get("dir_spread_error", 12))
-    diagnostics: list[Diagnostic] = []
-    churn_by_file: dict[str, int] = {}
-    for path in sorted(diff.file_stats):
+def _matches(path: str, patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatch(path, pattern) for pattern in patterns)
+
+
+def _risk_paths(diff: DiffSummary, settings: dict[str, Any]) -> list[str]:
+    include = settings.get("include_patterns") or ["**/*.py"]
+    exclude = settings.get("exclude_patterns") or ["tests/**", "docs/**"]
+    paths = [path for path in diff.file_stats if _matches(path, include)]
+    return [path for path in paths if not _matches(path, exclude)]
+
+
+def _churn_by_file(diff: DiffSummary, paths: list[str]) -> dict[str, int]:
+    churn: dict[str, int] = {}
+    for path in sorted(paths):
         added, removed = diff.file_stats[path]
-        churn = added + removed
-        churn_by_file[path] = churn
-        file_sev = _severity_for(churn, churn_file_warn, churn_file_error)
+        churn[path] = added + removed
+    return churn
+
+
+def _directories_touched(changed_files: list[str]) -> int:
+    directories = {(path.split("/", 1)[0] if "/" in path else "<root>") for path in changed_files}
+    return len(directories)
+
+
+def _churn_diagnostics(
+    churn_by_file: dict[str, int],
+    warn: int,
+    error: int,
+) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    for path, churn in churn_by_file.items():
+        file_sev = _severity_for(churn, warn, error)
         if file_sev:
             diagnostics.append(
                 Diagnostic(
@@ -59,54 +73,88 @@ def collect_risk_diagnostics(
                     evidence=["churn"],
                 )
             )
-    files_changed = len(diff.changed_files)
-    directories = {
-        (path.split("/", 1)[0] if "/" in path else "<root>") for path in diff.changed_files
-    }
-    dirs_touched = len(directories)
-    spread_sev = _severity_for(files_changed, spread_warn, spread_error)
-    if spread_sev:
-        diagnostics.append(
-            Diagnostic(
-                code="GOV_CHANGE_SPREAD",
-                severity=spread_sev,
-                category="risk",
-                message=f"Change spans {files_changed} files",
-                fix="Consider narrowing the change scope if possible.",
-                location=None,
-                evidence=["spread"],
-            )
+    return diagnostics
+
+
+def _spread_diagnostics(files_changed: int, warn: int, error: int) -> list[Diagnostic]:
+    spread_sev = _severity_for(files_changed, warn, error)
+    if not spread_sev:
+        return []
+    return [
+        Diagnostic(
+            code="GOV_CHANGE_SPREAD",
+            severity=spread_sev,
+            category="risk",
+            message=f"Change spans {files_changed} files",
+            fix="Consider narrowing the change scope if possible.",
+            location=None,
+            evidence=["spread"],
         )
-    dir_sev = _severity_for(dirs_touched, dir_spread_warn, dir_spread_error)
-    if dir_sev:
-        diagnostics.append(
-            Diagnostic(
-                code="GOV_DIR_SPREAD",
-                severity=dir_sev,
-                category="risk",
-                message=f"Changes span {dirs_touched} directories",
-                fix="Consider reducing directory spread or splitting the change.",
-                location=None,
-                evidence=["spread"],
-            )
+    ]
+
+
+def _dir_spread_diagnostics(dirs_touched: int, warn: int, error: int) -> list[Diagnostic]:
+    dir_sev = _severity_for(dirs_touched, warn, error)
+    if not dir_sev:
+        return []
+    return [
+        Diagnostic(
+            code="GOV_DIR_SPREAD",
+            severity=dir_sev,
+            category="risk",
+            message=f"Changes span {dirs_touched} directories",
+            fix="Consider reducing directory spread or splitting the change.",
+            location=None,
+            evidence=["spread"],
         )
-    entropy = _entropy(list(churn_by_file.values()))
-    entropy_sev = _severity_for(entropy, entropy_warn, entropy_error)
-    if entropy_sev:
-        diagnostics.append(
-            Diagnostic(
-                code="GOV_CHURN_ENTROPY",
-                severity=entropy_sev,
-                category="risk",
-                message=f"High churn entropy ({entropy:.2f})",
-                fix="High distribution of changes increases risk; consider grouping changes.",
-                location=None,
-                evidence=["entropy"],
-            )
+    ]
+
+
+def _entropy_diagnostics(entropy: float, warn: float, error: float) -> list[Diagnostic]:
+    entropy_sev = _severity_for(entropy, warn, error)
+    if not entropy_sev:
+        return []
+    return [
+        Diagnostic(
+            code="GOV_CHURN_ENTROPY",
+            severity=entropy_sev,
+            category="risk",
+            message=f"High churn entropy ({entropy:.2f})",
+            fix="High distribution of changes increases risk; consider grouping changes.",
+            location=None,
+            evidence=["entropy"],
         )
+    ]
+
+
+def collect_risk_diagnostics(
+    diff: DiffSummary, settings: dict[str, Any]
+) -> tuple[list[Diagnostic], RiskSignals]:
+    """Collect risk diagnostics from diff churn and entropy."""
+    churn_file_warn = int(settings.get("churn_file_warn", 200))
+    churn_file_error = int(settings.get("churn_file_error", 400))
+    spread_warn = int(settings.get("spread_warn", 15))
+    spread_error = int(settings.get("spread_error", 30))
+    entropy_warn = float(settings.get("entropy_warn", 1.3))
+    entropy_error = float(settings.get("entropy_error", 2.2))
+    entropy_min_churn = int(settings.get("entropy_min_churn", 15))
+    dir_spread_warn = int(settings.get("dir_spread_warn", 6))
+    dir_spread_error = int(settings.get("dir_spread_error", 12))
+    paths = _risk_paths(diff, settings)
+    churn_by_file = _churn_by_file(diff, paths)
+    files_changed = len(paths)
+    dirs_touched = _directories_touched(paths)
+    entropy_values = [churn for churn in churn_by_file.values() if churn >= entropy_min_churn]
+    entropy = _entropy(entropy_values)
+
+    diagnostics: list[Diagnostic] = []
+    diagnostics.extend(_churn_diagnostics(churn_by_file, churn_file_warn, churn_file_error))
+    diagnostics.extend(_spread_diagnostics(files_changed, spread_warn, spread_error))
+    diagnostics.extend(_dir_spread_diagnostics(dirs_touched, dir_spread_warn, dir_spread_error))
+    diagnostics.extend(_entropy_diagnostics(entropy, entropy_warn, entropy_error))
 
     signals = RiskSignals(
-        total_changed_lines=diff.total_lines,
+        total_changed_lines=sum(churn_by_file.values()),
         files_changed=files_changed,
         entropy=entropy,
         churn_by_file=churn_by_file,

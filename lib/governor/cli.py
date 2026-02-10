@@ -26,11 +26,24 @@ from governor.intent import IntentError, resolve_intent, resolve_profile
 from governor.outputs import OutputStore
 from governor.render import TemplateError, render_template, validate_template_policy
 from governor.scope import filter_diff
-from governor.tasks import TaskParseError, load_task
+from governor.tasks import Task, TaskParseError, load_task
 
 
 class GovernorError(RuntimeError):
     """Raised for Governor runtime errors."""
+
+
+@dataclasses.dataclass(frozen=True)
+class RunContext:
+    """Resolved inputs required for a Governor run."""
+
+    repo_root: str
+    base_sha: str
+    head_sha: str
+    config: Any
+    task: Task
+    intent: Any
+    profile: Any
 
 
 def _first_present(primary: str | None, fallback: str | None) -> str | None:
@@ -186,6 +199,130 @@ def _decision_from_gates(gates: list[GateResult]) -> str:
     return "pass"
 
 
+def _resolve_context(args: argparse.Namespace) -> RunContext:
+    base_sha, head_sha = _resolve_shas(args.base_sha, args.head_sha)
+    config = load_config(args.config)
+    task = load_task(args.task)
+    intent = resolve_intent(config, task.intent)
+    if task.diagnostics_profile:
+        if task.diagnostics_profile not in config.diagnostics_profiles:
+            raise GovernorError(
+                f"Diagnostics profile '{task.diagnostics_profile}' not defined in configuration."
+            )
+        intent = dataclasses.replace(intent, diagnostics_profile=task.diagnostics_profile)
+    profile = resolve_profile(config, intent.diagnostics_profile)
+
+    ok, message = validate_template_policy(config.template_safety)
+    if not ok:
+        raise GovernorError(message)
+
+    return RunContext(
+        repo_root=args.repo_root,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        config=config,
+        task=task,
+        intent=intent,
+        profile=profile,
+    )
+
+
+def _compute_scoped_diff(context: RunContext):
+    diff = compute_diff(context.base_sha, context.head_sha, repo_root=context.repo_root)
+    scoped = filter_diff(diff, context.intent.scope_include, context.intent.scope_exclude)
+    return diff, scoped
+
+
+def _run_diagnostics(context: RunContext, scoped_diff):
+    diagnostics, summary, risk_signals, refactor_like = collect_diagnostics(
+        DiagnosticsContext(
+            repo_root=context.repo_root,
+            base_sha=context.base_sha,
+            head_sha=context.head_sha,
+            diff=scoped_diff,
+            config=context.config,
+            intent=context.intent,
+        )
+    )
+    display, truncated = limit_diagnostics(diagnostics, context.profile.data)
+    print(diagnostics_summary_line(summary))
+    if truncated:
+        print("Diagnostics output truncated per category; see evidence for full list.")
+    if os.environ.get("GITHUB_ACTIONS"):
+        _emit_annotations(display)
+    return diagnostics, summary, risk_signals, refactor_like, display
+
+
+def _run_gate_stage(context: RunContext, scoped_diff):
+    env = dict(os.environ)
+    env.update(context.config.env)
+    return run_gates(
+        context.intent.gates,
+        context.config.gates,
+        context.repo_root,
+        env,
+        scoped_diff,
+        context.intent,
+        context.config,
+        base_sha=context.base_sha,
+        head_sha=context.head_sha,
+    )
+
+
+def _final_decision(
+    gate_results: list[GateResult],
+    diagnostics,
+    summary,
+    context: RunContext,
+) -> str:
+    decision = _decision_from_gates(gate_results)
+    if context.task.diagnostics_enforce and (summary.errors or summary.warnings):
+        decision = "fail"
+    if diagnostics_fatal(diagnostics, context.intent, context.profile.data):
+        decision = "fail"
+    return decision
+
+
+def _write_evidence_bundle(
+    context: RunContext,
+    scoped_diff,
+    gate_results: list[GateResult],
+    diagnostics,
+    summary,
+    templates,
+    risk_signals,
+    refactor_like: bool,
+) -> str:
+    diff_summary = {
+        "files_changed": scoped_diff.changed_files,
+        "lines_added": scoped_diff.total_added,
+        "lines_removed": scoped_diff.total_removed,
+        "file_stats": scoped_diff.file_stats,
+    }
+    return write_evidence(
+        EvidenceInputs(
+            task=context.task,
+            intent_id=context.intent.intent_id,
+            profile_name=context.profile.name,
+            base_sha=context.base_sha,
+            head_sha=context.head_sha,
+            env=_environment_summary(),
+            diff_summary=diff_summary,
+            gates=gate_results,
+            diagnostics=diagnostics,
+            diagnostics_summary=summary,
+            templates=templates,
+            risk_signals=risk_signals,
+            refactor_like=refactor_like,
+            artifacts={
+                "sarif": context.config.paths.sarif_path,
+                "outputs": context.config.paths.outputs_path,
+            },
+        ),
+        context.config.paths.evidence_dir,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Deterministic Governor")
     parser.add_argument("--task", required=True, help="Task markdown file")
@@ -196,99 +333,30 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        base_sha, head_sha = _resolve_shas(args.base_sha, args.head_sha)
-        config = load_config(args.config)
-        task = load_task(args.task)
-        intent = resolve_intent(config, task.intent)
-        if task.diagnostics_profile:
-            if task.diagnostics_profile not in config.diagnostics_profiles:
-                raise GovernorError(
-                    "Diagnostics profile '{name}' not defined in configuration.".format(
-                        name=task.diagnostics_profile
-                    )
-                )
-            intent = dataclasses.replace(intent, diagnostics_profile=task.diagnostics_profile)
-        profile = resolve_profile(config, intent.diagnostics_profile)
+        context = _resolve_context(args)
+        _diff, scoped_diff = _compute_scoped_diff(context)
 
-        ok, message = validate_template_policy(config.template_safety)
-        if not ok:
-            raise GovernorError(message)
-
-        diff = compute_diff(base_sha, head_sha, repo_root=args.repo_root)
-        scoped_diff = filter_diff(diff, intent.scope_include, intent.scope_exclude)
-
-        outputs = OutputStore.load(config.paths.outputs_path)
+        outputs = OutputStore.load(context.config.paths.outputs_path)
         outputs.save()
-        template_events = _render_templates(task, outputs, config.template_safety)
+        template_events = _render_templates(context.task, outputs, context.config.template_safety)
 
-        diagnostics, summary, risk_signals, refactor_like = collect_diagnostics(
-            DiagnosticsContext(
-                repo_root=args.repo_root,
-                base_sha=base_sha,
-                head_sha=head_sha,
-                diff=scoped_diff,
-                config=config,
-                intent=intent,
-            )
+        diagnostics, summary, risk_signals, refactor_like, display = _run_diagnostics(
+            context, scoped_diff
         )
+        gate_results = _run_gate_stage(context, scoped_diff)
+        decision = _final_decision(gate_results, diagnostics, summary, context)
 
-        display_diagnostics, truncated = limit_diagnostics(diagnostics, profile.data)
-        print(diagnostics_summary_line(summary))
-        if truncated:
-            print("Diagnostics output truncated per category; see evidence for full list.")
-        if os.environ.get("GITHUB_ACTIONS"):
-            _emit_annotations(display_diagnostics)
+        _write_sarif(display, context.config.paths.sarif_path)
 
-        env = dict(os.environ)
-        env.update(config.env)
-        gate_results = run_gates(
-            intent.gates,
-            config.gates,
-            args.repo_root,
-            env,
+        evidence_path = _write_evidence_bundle(
+            context,
             scoped_diff,
-            intent,
-            config,
-            base_sha=base_sha,
-            head_sha=head_sha,
-        )
-
-        decision = _decision_from_gates(gate_results)
-        if task.diagnostics_enforce and (summary.errors or summary.warnings):
-            decision = "fail"
-        if diagnostics_fatal(diagnostics, intent, profile.data):
-            decision = "fail"
-
-        _write_sarif(display_diagnostics, config.paths.sarif_path)
-
-        diff_summary = {
-            "files_changed": scoped_diff.changed_files,
-            "lines_added": scoped_diff.total_added,
-            "lines_removed": scoped_diff.total_removed,
-            "file_stats": scoped_diff.file_stats,
-        }
-
-        evidence_path = write_evidence(
-            EvidenceInputs(
-                task=task,
-                intent_id=intent.intent_id,
-                profile_name=profile.name,
-                base_sha=base_sha,
-                head_sha=head_sha,
-                env=_environment_summary(),
-                diff_summary=diff_summary,
-                gates=gate_results,
-                diagnostics=diagnostics,
-                diagnostics_summary=summary,
-                templates=template_events,
-                risk_signals=risk_signals,
-                refactor_like=refactor_like,
-                artifacts={
-                    "sarif": config.paths.sarif_path,
-                    "outputs": config.paths.outputs_path,
-                },
-            ),
-            config.paths.evidence_dir,
+            gate_results,
+            diagnostics,
+            summary,
+            template_events,
+            risk_signals,
+            refactor_like,
         )
 
         print(f"Evidence: {evidence_path}")
