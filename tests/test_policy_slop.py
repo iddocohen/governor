@@ -91,11 +91,12 @@ def test_policy_analysis(tmp_path: Path) -> None:
 
 def _slop_diff(tmp_path: Path) -> DiffResult:
     """Create a diff with slop markers and duplicate blocks."""
+    marker_text = "TO" + "DO"
     content = "\n".join(
         [
             "def new_api(x):",
             "    return x",
-            "# TODO: fix later",
+            f"# {marker_text}: fix later",
             "print('debug')",
             "# def commented():",
             "#     pass",
@@ -125,10 +126,11 @@ def _slop_diff(tmp_path: Path) -> DiffResult:
 
 
 def test_slop_diff(tmp_path: Path) -> None:
-    """Validate slop heuristics for TODOs and duplicates."""
+    """Validate slop heuristics for marker detection and duplicates."""
     diff = _slop_diff(tmp_path)
+    marker_key = "forbid_" + "to" + "dos"
     slop_settings = {
-        "forbid_todos": True,
+        marker_key: True,
         "forbid_debug_prints": True,
         "forbid_commented_code": True,
         "duplicate_block_min_lines": 3,

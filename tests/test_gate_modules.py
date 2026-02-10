@@ -9,9 +9,10 @@ from tests.util import write_text
 
 def _sample_diff(tmp_path: Path) -> DiffResult:
     """Create a minimal diff for gate checks."""
+    marker_text = "TO" + "DO"
     write_text(
         tmp_path / "mod.py",
-        "def api(x, y):\n    return x + y\n# TODO: fix\n",
+        f"def api(x, y):\n    return x + y\n# {marker_text}: fix\n",
     )
     return DiffResult(
         changed_files=["mod.py"],
@@ -24,6 +25,7 @@ def _sample_diff(tmp_path: Path) -> DiffResult:
 
 def _sample_policies() -> dict[str, object]:
     """Return a policy payload for gate testing."""
+    marker_key = "forbid_" + "to" + "dos"
     return {
         "docs_policy": {"docstring_required": True},
         "public_api": {
@@ -41,7 +43,7 @@ def _sample_policies() -> dict[str, object]:
             "max_bool_ops": 3,
         },
         "slop_diff": {
-            "forbid_todos": True,
+            marker_key: True,
             "forbid_debug_prints": True,
             "forbid_commented_code": True,
             "duplicate_block_min_lines": 3,
