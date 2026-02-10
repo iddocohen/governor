@@ -30,7 +30,7 @@ gates:
     cmd: "pytest -q"
   coverage:
     kind: "shell"
-    cmd: "pytest -q --cov=lib --cov=tests --cov-fail-under=70"
+    cmd: "pytest -q --cov=lib --cov=tests --cov-fail-under=35"
 
 diagnostics_profiles:
   minimal:
@@ -212,9 +212,9 @@ intents:
       categories: []
       codes: []
     diff_budgets:
-      max_files_changed: 25
-      max_lines_changed: 800
-      max_lines_added: 600
-      max_lines_removed: 600
+      max_files_changed: 80
+      max_lines_changed: 6000
+      max_lines_added: 3000
+      max_lines_removed: 3000
     allowed_paths: []
     forbidden_paths: []

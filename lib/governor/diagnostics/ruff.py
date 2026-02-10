@@ -31,7 +31,7 @@ def _ruff_command(select: list[str], ignore: list[str]) -> list[str]:
     """Build Ruff command for JSON output."""
     ruff = shutil.which("ruff")
     if ruff:
-        cmd = [ruff, "check", "--output-format", "json"]
+        cmd = [os.path.abspath(ruff), "check", "--output-format", "json"]
     else:
         cmd = [sys.executable, "-m", "ruff", "check", "--output-format", "json"]
     if select:
