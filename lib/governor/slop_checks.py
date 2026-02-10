@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .diff import DiffResult
+from .utils import changed_python_files
 
 TODO_MARKERS = ("TODO", "FIXME", "XXX")
 COMMENTED_CODE_RE = re.compile(
@@ -30,11 +31,6 @@ def is_test_path(path: str) -> bool:
     if "tests" in parts:
         return True
     return os.path.basename(path).startswith("test_")
-
-
-def changed_python_files(diff: DiffResult) -> list[str]:
-    """Return changed Python file paths."""
-    return [path for path in diff.changed_files if path.endswith(".py")]
 
 
 def _read_lines(repo_root: str, path: str) -> list[str] | None:

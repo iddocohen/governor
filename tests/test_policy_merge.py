@@ -4,6 +4,7 @@ from governor.run import _deep_merge
 
 
 def test_policy_merge_overrides():
+    """Test case."""
     config = load_config("governor.yaml")
     intent = load_intent("self_dogfood")
     profile = config.profiles[intent.profile]

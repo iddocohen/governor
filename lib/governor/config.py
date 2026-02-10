@@ -37,24 +37,28 @@ class Config:
 
 
 def _ensure_mapping(value: Any, label: str) -> dict[str, Any]:
+    """Ensure value is a mapping."""
     if not isinstance(value, dict):
         raise ConfigError(f"{label} must be a mapping")
     return value
 
 
 def _ensure_only_keys(mapping: dict[str, Any], allowed: set[str], label: str) -> None:
+    """Ensure mapping contains only allowed keys."""
     extra = [key for key in mapping.keys() if key not in allowed]
     if extra:
         raise ConfigError(f"{label} contains unsupported keys: {', '.join(extra)}")
 
 
 def _require_keys(mapping: dict[str, Any], required: set[str], label: str) -> None:
+    """Ensure mapping contains required keys."""
     missing = [key for key in required if key not in mapping]
     if missing:
         raise ConfigError(f"{label} missing required keys: {', '.join(missing)}")
 
 
 def _parse_gate(name: str, data: Any) -> GateSpec:
+    """Parse a gate spec from governor.yaml."""
     gate_data = _ensure_mapping(data, f"gate {name}")
     _require_keys(gate_data, {"kind", "cmd"}, f"gate {name}")
     _ensure_only_keys(gate_data, {"kind", "cmd"}, f"gate {name}")
@@ -68,11 +72,13 @@ def _parse_gate(name: str, data: Any) -> GateSpec:
 
 
 def _parse_env(data: Any, profile_name: str) -> dict[str, str]:
+    """Parse env mapping for a profile."""
     env = _ensure_mapping(data, f"profiles.{profile_name}.env")
     return {str(key): str(value) for key, value in env.items()}
 
 
 def _parse_policies(data: Any, profile_name: str) -> dict[str, Any]:
+    """Parse policies for a profile."""
     policies = _ensure_mapping(data, f"profiles.{profile_name}.policies")
     required = {
         "diff_budgets",
@@ -90,6 +96,7 @@ def _parse_policies(data: Any, profile_name: str) -> dict[str, Any]:
 
 
 def _parse_gates(data: Any, profile_name: str) -> dict[str, GateSpec]:
+    """Parse gate definitions for a profile."""
     gates_data = _ensure_mapping(data, f"profiles.{profile_name}.gates")
     gates: dict[str, GateSpec] = {}
     for name, gate_data in gates_data.items():

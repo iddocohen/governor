@@ -6,6 +6,7 @@ from governor.tasks import Task
 
 
 def test_evidence_schema_v2(tmp_path, monkeypatch):
+    """Test case."""
     monkeypatch.chdir(tmp_path)
     task = Task(
         version=1,

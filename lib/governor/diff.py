@@ -63,23 +63,41 @@ def _collect_changed_lines(
         message = proc.stderr.strip() or proc.stdout.strip()
         raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")
     line_map: dict[str, set[int]] = {}
-    current_file = None
+    current_file: str | None = None
     for line in proc.stdout.splitlines():
         if line.startswith("+++ b/"):
             current_file = line[6:].strip()
             line_map.setdefault(current_file, set())
-        elif line.startswith("@@"):
-            if current_file is None:
-                continue
-            # Example: @@ -1,2 +3,4 @@
-            try:
-                header = line.split("+", 1)[1]
-                head_part = header.split(" ", 1)[0]
-                start_str, _, count_str = head_part.partition(",")
-                start = int(start_str.lstrip("+"))
-                count = int(count_str) if count_str else 1
-                for i in range(start, start + count):
-                    line_map[current_file].add(i)
-            except Exception:
-                continue
+            continue
+        if not line.startswith("@@"):
+            continue
+        if current_file is None:
+            continue
+        parsed = _parse_hunk_header(line)
+        if not parsed:
+            continue
+        start, count = parsed
+        line_map[current_file].update(range(start, start + count))
     return line_map
+
+
+def _parse_hunk_header(line: str) -> tuple[int, int] | None:
+    """Parse a unified diff hunk header into start/count."""
+    if not line.startswith("@@"):
+        return None
+    parts = [part for part in line.split(" ") if part]
+    plus_part = next((part for part in parts if part.startswith("+")), "")
+    start_str, _, count_str = plus_part[1:].partition(",")
+    start = _parse_int(start_str)
+    count = _parse_int(count_str) if count_str else 1
+    if start is None or count is None:
+        return None
+    return start, count
+
+
+def _parse_int(value: str) -> int | None:
+    """Parse an integer or return None."""
+    try:
+        return int(value)
+    except ValueError:
+        return None

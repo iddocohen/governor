@@ -25,21 +25,38 @@ class Intent:
 
 
 def _ensure_mapping(value: Any, label: str) -> dict[str, Any]:
+    """Ensure value is a mapping."""
     if not isinstance(value, dict):
         raise IntentError(f"{label} must be a mapping")
     return value
 
 
 def _require_keys(mapping: dict[str, Any], required: set[str], label: str) -> None:
+    """Ensure mapping contains required keys."""
     missing = [key for key in required if key not in mapping]
     if missing:
         raise IntentError(f"{label} missing required keys: {', '.join(missing)}")
 
 
 def _ensure_only_keys(mapping: dict[str, Any], allowed: set[str], label: str) -> None:
+    """Ensure mapping contains only allowed keys."""
     extra = [key for key in mapping.keys() if key not in allowed]
     if extra:
         raise IntentError(f"{label} contains unsupported keys: {', '.join(extra)}")
+
+
+def _list_value(value: Any) -> list[Any]:
+    """Return a list from an optional value."""
+    if value is None:
+        return []
+    return list(value)
+
+
+def _mapping_value(value: Any, label: str) -> dict[str, Any]:
+    """Return a mapping from an optional value."""
+    if value is None:
+        return {}
+    return _ensure_mapping(value, label)
 
 
 def load_intent(intent_id: str, repo_root: str = ".") -> Intent:
@@ -47,7 +64,9 @@ def load_intent(intent_id: str, repo_root: str = ".") -> Intent:
     path = Path(repo_root, "intents", f"{intent_id}.yaml")
     if not path.exists():
         raise IntentError(f"Intent not found: {path}")
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if data is None:
+        data = {}
     data = _ensure_mapping(data, f"intent {path}")
     _ensure_only_keys(
         data, {"version", "id", "profile", "scope", "require", "overrides"}, str(path)
@@ -64,11 +83,11 @@ def load_intent(intent_id: str, repo_root: str = ".") -> Intent:
     scope = _ensure_mapping(data["scope"], f"intent {intent_id} scope")
     _ensure_only_keys(scope, {"include", "exclude"}, f"intent {intent_id} scope")
     _require_keys(scope, {"include", "exclude"}, f"intent {intent_id} scope")
-    include = list(scope.get("include") or [])
-    exclude = list(scope.get("exclude") or [])
+    include = _list_value(scope.get("include"))
+    exclude = _list_value(scope.get("exclude"))
 
-    require = list(data.get("require") or [])
-    overrides = _ensure_mapping(data.get("overrides") or {}, f"intent {intent_id} overrides")
+    require = _list_value(data.get("require"))
+    overrides = _mapping_value(data.get("overrides"), f"intent {intent_id} overrides")
     return Intent(
         version=version,
         intent_id=intent_id,

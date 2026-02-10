@@ -37,23 +37,18 @@ class EvidenceInputs:
 
 
 def new_run_id() -> str:
+    """Return a UUID4 run id."""
     return str(uuid.uuid4())
 
 
 def _timestamp() -> str:
+    """Return an ISO-8601 UTC timestamp."""
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _ensure_dir(path: str) -> None:
+    """Ensure the evidence directory exists."""
     os.makedirs(path, exist_ok=True)
-
-
-def _tail(text: str, limit: int = 1000) -> str:
-    if text is None:
-        return ""
-    if len(text) <= limit:
-        return text
-    return text[-limit:]
 
 
 def write_evidence(inputs: EvidenceInputs, decision: str, run_id: str | None = None) -> str:

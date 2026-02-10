@@ -3,6 +3,7 @@ from governor.scope import filter_diff
 
 
 def test_scope_filter_excludes():
+    """Test case."""
     diff = DiffResult(
         changed_files=["README.md", "lib/governor/run.py"],
         total_added=3,

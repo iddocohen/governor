@@ -24,6 +24,7 @@ class Task:
 
 
 def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
+    """Split YAML front matter from task body."""
     if not text.startswith("---\n"):
         raise TaskParseError("Task file must start with YAML front matter delimited by '---'.")
     parts = text.split("\n---\n", 1)

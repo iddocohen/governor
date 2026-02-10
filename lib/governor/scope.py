@@ -7,10 +7,12 @@ from .diff import DiffResult
 
 
 def _normalize_path(path: str) -> str:
+    """Normalize a path to POSIX separators."""
     return path.replace("\\", "/")
 
 
 def _candidate_paths(path: str) -> list[str]:
+    """Return candidate paths for matching include patterns."""
     normalized = _normalize_path(path)
     candidates = [normalized]
     if normalized.startswith("lib/"):
@@ -19,6 +21,7 @@ def _candidate_paths(path: str) -> list[str]:
 
 
 def _matches_any(path: str, patterns: Iterable[str]) -> bool:
+    """Return True when any pattern matches the path."""
     for pattern in patterns:
         for candidate in _candidate_paths(path):
             if PurePosixPath(candidate).match(pattern):

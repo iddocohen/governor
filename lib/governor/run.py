@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from .config import ConfigError, load_config
@@ -16,6 +17,7 @@ from .policy import evaluate_policies
 from .render import TemplateError, render_template
 from .scope import filter_diff
 from .tasks import TaskParseError, load_task
+from .utils import tail_text
 
 
 class GovernorError(RuntimeError):
@@ -23,12 +25,14 @@ class GovernorError(RuntimeError):
 
 
 def _first_present(primary: str | None, fallback: str | None) -> str | None:
+    """Return primary if present, otherwise fallback."""
     if primary:
         return primary
     return fallback
 
 
 def _event_payload_shas(event_path: str | None) -> tuple[str | None, str | None]:
+    """Extract base/head SHAs from a GitHub event payload."""
     if not event_path or not os.path.exists(event_path):
         return None, None
     try:
@@ -43,6 +47,7 @@ def _event_payload_shas(event_path: str | None) -> tuple[str | None, str | None]
 
 
 def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
+    """Resolve base/head SHAs from args or GitHub env."""
     base_sha = _first_present(base, os.environ.get("GITHUB_BASE_SHA"))
     head_sha = _first_present(head, os.environ.get("GITHUB_HEAD_SHA"))
     if base_sha and head_sha:
@@ -60,6 +65,7 @@ def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Deep-merge override dict into base dict."""
     merged: dict[str, Any] = {}
     for key, value in base.items():
         if isinstance(value, dict):
@@ -75,11 +81,13 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
 
 
 def _render_items(items: list[str], context: dict[str, Any], policy: dict[str, Any]) -> None:
+    """Render templates for a list of items."""
     for text in items:
         render_template(text, context, policy)
 
 
 def _import_gate(cmd: str):
+    """Import a gate callable from module:function spec."""
     module_name, _, func_name = cmd.partition(":")
     if not module_name or not func_name:
         raise GovernorError(f"Invalid python gate cmd: {cmd}")
@@ -91,6 +99,7 @@ def _import_gate(cmd: str):
 
 
 def _run_shell_gate(cmd: str, repo_root: str, env: dict[str, str]) -> tuple[int, str, str]:
+    """Run a shell gate command and capture output."""
     import subprocess
 
     proc = subprocess.run(
@@ -105,99 +114,130 @@ def _run_shell_gate(cmd: str, repo_root: str, env: dict[str, str]) -> tuple[int,
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def _tail(text: str, limit: int = 1000) -> str:
-    if text is None:
-        return ""
-    if len(text) <= limit:
-        return text
-    return text[-limit:]
+def _run_python_gate(
+    cmd: str, repo_root: str, diff, policies: dict[str, Any]
+) -> tuple[str, str, str]:
+    """Run a python gate callable and capture output."""
+    stdout = ""
+    stderr = ""
+    status = "pass"
+    try:
+        func = _import_gate(cmd)
+        ok, message = func(repo_root=repo_root, diff=diff, policies=policies)
+        stdout = message or ""
+        status = "pass" if ok else "fail"
+    except Exception as exc:  # pragma: no cover - defensive
+        stderr = str(exc)
+        status = "fail"
+    return status, stdout, stderr
+
+
+def _gate_definition(gates: dict[str, Any], name: str):
+    """Return the gate definition for a required gate name."""
+    if name not in gates:
+        raise GovernorError(f"Gate '{name}' not defined in profile")
+    return gates[name]
+
+
+def _skipped_gate_result(name: str, gate) -> GateResult:
+    """Build a skipped gate result."""
+    return GateResult(
+        name=name,
+        kind=gate.kind,
+        cmd=gate.cmd,
+        status="skip",
+        duration_ms=0,
+        stdout_tail="",
+        stderr_tail="",
+    )
+
+
+@dataclass(frozen=True)
+class GateContext:
+    """Context for executing gates."""
+
+    repo_root: str
+    env: dict[str, str]
+    diff: Any
+    policies: dict[str, Any]
+
+
+def _execute_gate(
+    name: str,
+    gate,
+    context: GateContext,
+) -> GateResult:
+    """Execute a gate and return the result."""
+    start = time.perf_counter()
+    stdout = ""
+    stderr = ""
+    status = "pass"
+    if gate.kind == "shell":
+        exit_code, stdout, stderr = _run_shell_gate(gate.cmd, context.repo_root, context.env)
+        if exit_code != 0:
+            status = "fail"
+    elif gate.kind == "python":
+        status, stdout, stderr = _run_python_gate(
+            gate.cmd,
+            context.repo_root,
+            context.diff,
+            context.policies,
+        )
+    else:
+        raise GovernorError(f"Unknown gate kind: {gate.kind}")
+    duration_ms = int((time.perf_counter() - start) * 1000)
+    return GateResult(
+        name=name,
+        kind=gate.kind,
+        cmd=gate.cmd,
+        status=status,
+        duration_ms=duration_ms,
+        stdout_tail=tail_text(stdout),
+        stderr_tail=tail_text(stderr),
+    )
 
 
 def _run_gates(
     required: list[str],
     gates: dict[str, Any],
-    repo_root: str,
-    env: dict[str, str],
-    diff,
-    policies: dict[str, Any],
+    context: GateContext,
     skip: bool,
 ) -> list[GateResult]:
+    """Execute required gates in order."""
     results: list[GateResult] = []
     for name in required:
-        if name not in gates:
-            raise GovernorError(f"Gate '{name}' not defined in profile")
-        gate = gates[name]
-        kind = gate.kind
-        cmd = gate.cmd
+        gate = _gate_definition(gates, name)
         if skip:
-            results.append(
-                GateResult(
-                    name=name,
-                    kind=kind,
-                    cmd=cmd,
-                    status="skip",
-                    duration_ms=0,
-                    stdout_tail="",
-                    stderr_tail="",
-                )
-            )
+            results.append(_skipped_gate_result(name, gate))
             continue
-        start = time.perf_counter()
-        stdout = ""
-        stderr = ""
-        status = "pass"
-        if kind == "shell":
-            exit_code, stdout, stderr = _run_shell_gate(cmd, repo_root, env)
-            if exit_code != 0:
-                status = "fail"
-        elif kind == "python":
-            try:
-                func = _import_gate(cmd)
-                ok, message = func(repo_root=repo_root, diff=diff, policies=policies)
-                stdout = message or ""
-                status = "pass" if ok else "fail"
-            except Exception as exc:  # pragma: no cover - defensive
-                stderr = str(exc)
-                status = "fail"
-        else:
-            raise GovernorError(f"Unknown gate kind: {kind}")
-        duration_ms = int((time.perf_counter() - start) * 1000)
-        results.append(
-            GateResult(
-                name=name,
-                kind=kind,
-                cmd=cmd,
-                status=status,
-                duration_ms=duration_ms,
-                stdout_tail=_tail(stdout),
-                stderr_tail=_tail(stderr),
-            )
-        )
-        if status == "fail":
+        result = _execute_gate(name, gate, context)
+        results.append(result)
+        if result.status == "fail":
             break
     return results
 
 
-def run_governor(task_path: str, base_sha: str | None, head_sha: str | None, repo_root: str) -> int:
-    """Run Governor with the new intent/profile architecture."""
-    base_sha, head_sha = _resolve_shas(base_sha, head_sha)
-    task = load_task(task_path)
-    intent = load_intent(task.intent, repo_root=repo_root)
+def _load_profile(intent, repo_root: str):
+    """Load the profile for an intent."""
     config = load_config(os.path.join(repo_root, "governor.yaml"))
     if intent.profile not in config.profiles:
         raise GovernorError(f"Profile not found: {intent.profile}")
-    profile = config.profiles[intent.profile]
+    return config.profiles[intent.profile]
 
-    policies = _deep_merge(profile.policies, intent.overrides)
 
+def _render_task_content(task, policies: dict[str, Any]) -> None:
+    """Render task content using outputs context."""
     outputs = OutputStore.load()
     context = {"outputs": outputs.outputs}
-    _render_items([task.body], context, policies.get("template_safety", {}))
-    _render_items(task.acceptance_criteria, context, policies.get("template_safety", {}))
+    template_policy = policies.get("template_safety", {})
+    _render_items([task.body], context, template_policy)
+    _render_items(task.acceptance_criteria, context, template_policy)
 
-    diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
-    scoped_diff = filter_diff(diff, intent.scope_include, intent.scope_exclude)
 
+def _policy_summary(
+    scoped_diff, repo_root: str, policies: dict[str, Any]
+) -> tuple[bool, list[str]]:
+    """Evaluate policies and emit summary output."""
     policy_passed, policy_errors, policy_warnings = evaluate_policies(
         scoped_diff, repo_root, policies
     )
@@ -209,41 +249,67 @@ def run_governor(task_path: str, base_sha: str | None, head_sha: str | None, rep
         print("Policy warnings:")
         for issue in policy_warnings:
             print(f"- {issue}")
+    return policy_passed, policy_errors
 
+
+def _profile_env(profile) -> dict[str, str]:
+    """Build deterministic environment for gates."""
     env = dict(os.environ)
     env.update(profile.env)
+    return env
 
+
+def _decision_from_results(policy_passed: bool, gate_results: list[GateResult]) -> str:
+    """Derive the final decision from policy and gate results."""
+    if not policy_passed:
+        return "fail"
+    for result in gate_results:
+        if result.status == "fail":
+            return "fail"
+    return "pass"
+
+
+def run_governor(task_path: str, base_sha: str | None, head_sha: str | None, repo_root: str) -> int:
+    """Run Governor with the new intent/profile architecture."""
+    base_sha, head_sha = _resolve_shas(base_sha, head_sha)
+    task = load_task(task_path)
+    intent = load_intent(task.intent, repo_root=repo_root)
+    profile = _load_profile(intent, repo_root)
+    policies = _deep_merge(profile.policies, intent.overrides)
+
+    _render_task_content(task, policies)
+
+    diff = compute_diff(base_sha, head_sha, repo_root=repo_root)
+    scoped_diff = filter_diff(diff, intent.scope_include, intent.scope_exclude)
+
+    policy_passed, policy_errors = _policy_summary(scoped_diff, repo_root, policies)
     gate_results = _run_gates(
         intent.require,
         profile.gates,
-        repo_root,
-        env,
-        scoped_diff,
-        policies,
+        GateContext(
+            repo_root=repo_root,
+            env=_profile_env(profile),
+            diff=scoped_diff,
+            policies=policies,
+        ),
         skip=not policy_passed,
     )
 
-    decision = "pass"
-    if not policy_passed:
-        decision = "fail"
-    else:
-        for result in gate_results:
-            if result.status == "fail":
-                decision = "fail"
-                break
-
-    evidence_inputs = EvidenceInputs(
-        task=task,
-        profile=profile.name,
-        base_sha=base_sha,
-        head_sha=head_sha,
-        scope_include=intent.scope_include,
-        scope_exclude=intent.scope_exclude,
-        policies=policies,
-        required_gates=intent.require,
-        gate_results=gate_results,
+    decision = _decision_from_results(policy_passed, gate_results)
+    evidence_path = write_evidence(
+        EvidenceInputs(
+            task=task,
+            profile=profile.name,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            scope_include=intent.scope_include,
+            scope_exclude=intent.scope_exclude,
+            policies=policies,
+            required_gates=intent.require,
+            gate_results=gate_results,
+        ),
+        decision,
     )
-    evidence_path = write_evidence(evidence_inputs, decision)
 
     if decision != "pass":
         print(f"Governor failed. Evidence: {evidence_path}")
@@ -253,6 +319,7 @@ def run_governor(task_path: str, base_sha: str | None, head_sha: str | None, rep
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for Governor."""
     parser = argparse.ArgumentParser(description="Agentic PR Governor")
     parser.add_argument("--task", required=True, help="Path to task markdown file")
     parser.add_argument("--base-sha", help="Base commit SHA")
