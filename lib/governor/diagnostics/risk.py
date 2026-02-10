@@ -142,7 +142,7 @@ def collect_risk_diagnostics(
     entropy_warn = float(settings.get("entropy_warn", 1.3))
     entropy_error = float(settings.get("entropy_error", 2.2))
     entropy_min_churn = int(settings.get("entropy_min_churn", 25))
-    entropy_min_files = int(settings.get("entropy_min_files", 3))
+    entropy_min_files = int(settings.get("entropy_min_files", 7))
     churn_min_share = float(settings.get("churn_min_share", 0.5))
     dir_spread_warn = int(settings.get("dir_spread_warn", 6))
     dir_spread_error = int(settings.get("dir_spread_error", 12))
