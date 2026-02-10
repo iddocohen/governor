@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from governor.diff import DiffResult
+from governor.policy import (
+    analysis_issues,
+    comment_ratio_issues,
+    diff_budget_issues,
+    docstring_issues,
+    simplicity_issues,
+)
+from governor.slop_checks import public_symbol_issues, slop_diff_issues
+
+
+def _write(path: Path, content: str) -> None:
+    """Write content to a path, creating parents."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def test_policy_checks(tmp_path: Path) -> None:
+    """Exercise policy checks on a synthetic repo."""
+    _write(
+        tmp_path / "main.py",
+        "def no_doc(a, b, c, d, e, f):\n    return a\n",
+    )
+    _write(
+        tmp_path / "pkg1" / "mod.py",
+        'def shared():\n    """Docstring."""\n    return 1\n',
+    )
+    _write(
+        tmp_path / "pkg2" / "mod.py",
+        'def shared():\n    """Docstring."""\n    return 1\n',
+    )
+    _write(
+        tmp_path / "solo.py",
+        'def lonely():\n    """Docstring."""\n    return 3\n',
+    )
+
+    diff = DiffResult(
+        changed_files=["main.py", "pkg1/mod.py", "solo.py"],
+        total_added=10,
+        total_removed=2,
+        changed_lines={},
+        file_stats={},
+    )
+
+    budgets = {
+        "max_files_changed": 1,
+        "max_lines_changed": 1,
+        "max_lines_added": 1,
+        "max_lines_removed": 0,
+    }
+    budget_issues = diff_budget_issues(diff, budgets)
+    assert budget_issues
+
+    docs_policy = {"docstring_required": True, "min_comment_ratio": 0.5}
+    doc_issues = docstring_issues(diff, str(tmp_path), docs_policy)
+    assert any("Missing docstring" in issue for issue in doc_issues)
+
+    ratio_issues = comment_ratio_issues(diff, str(tmp_path), docs_policy)
+    assert any("Low comment ratio" in issue for issue in ratio_issues)
+
+    simplicity_limits = {
+        "max_function_lines": 50,
+        "max_branches": 8,
+        "max_nesting": 3,
+        "max_params": 5,
+        "max_returns": 3,
+        "max_bool_ops": 3,
+    }
+    simp_issues = simplicity_issues(diff, str(tmp_path), simplicity_limits)
+    assert any("max_params" in issue for issue in simp_issues)
+
+    analysis = {
+        "detect_unused_functions": True,
+        "detect_unused_files": True,
+        "detect_duplicate_files": True,
+        "detect_duplicate_functions": True,
+        "detect_duplicate_folders": True,
+    }
+    analysis_list = analysis_issues(diff, str(tmp_path), analysis)
+    assert any("Unused function" in issue for issue in analysis_list)
+    assert any("Possibly unused file" in issue for issue in analysis_list)
+    assert any("Duplicate file content" in issue for issue in analysis_list)
+    assert any("Duplicate function body" in issue for issue in analysis_list)
+    assert any("Duplicate folder content" in issue for issue in analysis_list)
+
+
+def test_slop_checks(tmp_path: Path) -> None:
+    """Validate slop heuristics and public symbol checks."""
+    content = "\n".join(
+        [
+            "def new_api(x):",
+            "    return x",
+            "# TODO: fix later",
+            "print('debug')",
+            "# def commented():",
+            "#     pass",
+            "",
+            "def block_one():",
+            "    a = 1",
+            "    b = 2",
+            "    return a + b",
+            "",
+            "def block_two():",
+            "    a = 1",
+            "    b = 2",
+            "    return a + b",
+        ]
+    )
+    _write(tmp_path / "slop.py", content)
+
+    changed_lines = {
+        "slop.py": {1, 2, 3, 4, 5, 6, 9, 10, 11, 14, 15, 16},
+    }
+    diff = DiffResult(
+        changed_files=["slop.py"],
+        total_added=12,
+        total_removed=0,
+        changed_lines=changed_lines,
+        file_stats={},
+    )
+
+    slop_settings = {
+        "forbid_todos": True,
+        "forbid_debug_prints": True,
+        "forbid_commented_code": True,
+        "duplicate_block_min_lines": 3,
+        "duplicate_block_max_occurrences": 1,
+    }
+    slop_issues = slop_diff_issues(diff, str(tmp_path), slop_settings)
+    assert any("Junk marker" in issue for issue in slop_issues)
+    assert any("Debug print" in issue for issue in slop_issues)
+    assert any("Commented-out code" in issue for issue in slop_issues)
+    assert any("Duplicate added block" in issue for issue in slop_issues)
+
+    public_issues = public_symbol_issues(
+        diff,
+        str(tmp_path),
+        {
+            "require_docstring": True,
+            "require_type_hints": True,
+            "require_tests": True,
+            "include_tests": False,
+        },
+    )
+    assert any("Public function missing docstring" in issue for issue in public_issues)
+    assert any("Public function missing type hints" in issue for issue in public_issues)
+    assert any("require tests" in issue for issue in public_issues)
