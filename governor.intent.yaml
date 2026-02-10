@@ -29,8 +29,8 @@ gates:
     kind: "shell"
     cmd: "pytest -q"
   coverage:
-    kind: "shell"
-    cmd: "pytest -q --cov=lib --cov=tests --cov-fail-under=35"
+    kind: "python"
+    cmd: "governor.gates:run_coverage"
 
 diagnostics_profiles:
   minimal:
@@ -92,6 +92,10 @@ diagnostics_profiles:
       severity: "info"
     hotspots:
       - "lib/governor/**"
+    coverage:
+      mode: "min"
+      threshold: 35
+      include: ["lib", "tests"]
 
   default:
     new_only: true
@@ -152,6 +156,10 @@ diagnostics_profiles:
       severity: "info"
     hotspots:
       - "lib/governor/**"
+    coverage:
+      mode: "min"
+      threshold: 35
+      include: ["lib", "tests"]
 
   strict:
     new_only: true
@@ -212,6 +220,10 @@ diagnostics_profiles:
       severity: "info"
     hotspots:
       - "lib/governor/**"
+    coverage:
+      mode: "no_decrease"
+      allow_drop: 0.0
+      include: ["lib", "tests"]
 
 intents:
   self_dogfood:

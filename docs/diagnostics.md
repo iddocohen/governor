@@ -23,6 +23,7 @@ only newly introduced diagnostics are reported. Ordering is stable by file/line/
 - **Suppressions**: new `# noqa` or ruff ignores require justification.
 - **Risk**: churn, spread, entropy.
 - **Refactor notes**: refactor-like detection and hotspot warnings.
+- **Coverage gate policy**: per-profile coverage policy can be minimum threshold or no-decrease.
 
 ## Fatal Diagnostics
 Diagnostics do not fail the run by default. Intents can set

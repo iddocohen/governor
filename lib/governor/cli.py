@@ -236,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             scoped_diff,
             intent,
             config,
+            base_sha=base_sha,
+            head_sha=head_sha,
         )
 
         decision = _decision_from_gates(gate_results)

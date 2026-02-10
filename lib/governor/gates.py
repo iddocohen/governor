@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import importlib
+import os
+import re
 import subprocess
+import sys
+import tempfile
 import time
 from typing import Any
 
@@ -57,6 +61,121 @@ def run_diff_budgets(*, diff, intent: IntentConfig, **_kwargs: Any) -> tuple[boo
     return True, ""
 
 
+def _coverage_command(settings: dict[str, Any]) -> list[str]:
+    includes = settings.get("include") or ["lib", "tests"]
+    omit = settings.get("omit") or []
+    cmd = [sys.executable, "-m", "pytest", "-q"]
+    for target in includes:
+        cmd.extend(["--cov", str(target)])
+    for pattern in omit:
+        cmd.extend(["--cov-omit", str(pattern)])
+    cmd.extend(["--cov-report", "term-missing:skip-covered"])
+    return cmd
+
+
+_COVERAGE_RE = re.compile(r"TOTAL\s+\d+\s+\d+\s+([0-9]+(?:\.[0-9]+)?)%")
+
+
+def _parse_coverage(output: str) -> float | None:
+    matches = _COVERAGE_RE.findall(output)
+    if not matches:
+        return None
+    return float(matches[-1])
+
+
+def _run_coverage_once(
+    repo_root: str, env: dict[str, str], settings: dict[str, Any]
+) -> tuple[bool, float | None, str]:
+    cmd = _coverage_command(settings)
+    proc = subprocess.run(
+        cmd,
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    percent = _parse_coverage(output)
+    return proc.returncode == 0, percent, output
+
+
+def _coverage_from_worktree(
+    repo_root: str, base_sha: str, env: dict[str, str], settings: dict[str, Any]
+) -> tuple[bool, float | None, str]:
+    with tempfile.TemporaryDirectory(prefix="governor-worktree-") as tmpdir:
+        add = subprocess.run(
+            ["git", "worktree", "add", "--detach", tmpdir, base_sha],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if add.returncode != 0:
+            return False, None, add.stderr.strip() or add.stdout.strip()
+        try:
+            return _run_coverage_once(tmpdir, env, settings)
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", tmpdir],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            subprocess.run(
+                ["git", "worktree", "prune"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+
+def run_coverage(
+    *,
+    repo_root: str,
+    intent: IntentConfig,
+    config,
+    base_sha: str,
+    **_kwargs: Any,
+) -> tuple[bool, str]:
+    """Enforce coverage thresholds based on profile policy."""
+    profile = config.diagnostics_profiles[intent.diagnostics_profile].data
+    settings = profile.get("coverage", {})
+    mode = str(settings.get("mode", "min"))
+    threshold = float(settings.get("threshold", 0))
+    allow_drop = float(settings.get("allow_drop", 0))
+
+    env = dict(os.environ)
+    env.update(config.env)
+
+    ok, head_percent, head_output = _run_coverage_once(repo_root, env, settings)
+    if not ok:
+        return False, head_output.strip() or "Coverage run failed."
+    if head_percent is None:
+        return False, "Unable to parse coverage output."
+
+    if mode == "no_decrease":
+        base_ok, base_percent, base_output = _coverage_from_worktree(
+            repo_root, base_sha, env, settings
+        )
+        if not base_ok:
+            return False, base_output.strip() or "Unable to compute base coverage."
+        if base_percent is None:
+            return False, "Unable to parse base coverage output."
+        if head_percent + allow_drop < base_percent:
+            return (
+                False,
+                f"Coverage dropped: base {base_percent:.2f}% -> head {head_percent:.2f}%",
+            )
+        return True, f"Coverage stable: base {base_percent:.2f}% -> head {head_percent:.2f}%"
+
+    if head_percent < threshold:
+        return False, f"Coverage {head_percent:.2f}% is below threshold {threshold:.2f}%"
+    return True, f"Coverage {head_percent:.2f}% meets threshold {threshold:.2f}%"
+
+
 def run_gates(
     gate_names: list[str],
     gates: dict[str, Any],
@@ -65,6 +184,9 @@ def run_gates(
     diff,
     intent: IntentConfig,
     config,
+    *,
+    base_sha: str,
+    head_sha: str,
 ) -> list[GateResult]:
     """Run gates in order and return results."""
     results: list[GateResult] = []
@@ -98,6 +220,8 @@ def run_gates(
                     diff=diff,
                     intent=intent,
                     config=config,
+                    base_sha=base_sha,
+                    head_sha=head_sha,
                 )
                 stdout = message or ""
                 status = "pass" if ok else "fail"

@@ -88,6 +88,11 @@ diagnostics_profiles:
       enable: true
       severity: "info"
     hotspots: ["lib/**"]
+    coverage:
+      mode: "min"       # "min" or "no_decrease"
+      threshold: 70     # used when mode=min
+      allow_drop: 0.0   # used when mode=no_decrease
+      include: ["lib", "tests"]
 
 intents:
   self_dogfood:
