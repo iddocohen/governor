@@ -1,26 +1,37 @@
-from governor.render import TemplateError, render_template
+from __future__ import annotations
+
+import pytest
+
+from governor.render import TemplateError, render_template, validate_template_policy
 
 
-def test_render_allows_basic_substitution():
-    """Test case."""
-    ctx = {"outputs": {"TASK": {"val": "Hello"}}}
-    rendered, event = render_template("{{ outputs['TASK'].val }}", ctx)
-    assert rendered == "Hello"
-    assert event.variables == ["outputs['TASK'].val"]
+def test_render_template_success() -> None:
+    context = {"outputs": {"TASK": {"value": "Hello"}}}
+    rendered, event = render_template("Value: {{ outputs.TASK.value|lower }}", context)
+    assert rendered == "Value: hello"
+    assert "outputs.TASK.value" in event.variables
 
 
-def test_render_blocks_block_tags():
-    """Test case."""
-    ctx = {"outputs": {"TASK": {"val": "Hello"}}}
-    try:
-        render_template("{% for x in y %}", ctx)
-    except TemplateError:
-        return
-    raise AssertionError("Expected TemplateError")
+def test_render_template_default_filter() -> None:
+    context = {"outputs": {"TASK": {}}}
+    rendered, _event = render_template(
+        "Value: {{ outputs.TASK.missing|default('fallback') }}", context
+    )
+    assert rendered == "Value: fallback"
 
 
-def test_render_default_filter():
-    """Test case."""
-    ctx = {"outputs": {"TASK": {}}}
-    rendered, _ = render_template("{{ outputs['TASK'].missing | default('x') }}", ctx)
-    assert rendered == "x"
+def test_render_template_forbidden_tag() -> None:
+    with pytest.raises(TemplateError):
+        render_template("{% for x in y %}", {"outputs": {}})
+
+
+def test_template_policy_validation() -> None:
+    ok, message = validate_template_policy(
+        {
+            "forbid_tokens": ["{%", "%}", "{#", "#}"],
+            "allow_filters": ["default", "lower", "upper", "replace", "tojson"],
+            "undefined_vars": "error",
+        }
+    )
+    assert ok
+    assert message == ""

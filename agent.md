@@ -8,7 +8,9 @@
 - Avoid slop: remove unused code, keep functions simple, ensure docstrings and tests accompany new public logic.
 - Do not add TODO/FIXME/XXX markers, debug prints, or commented-out code blocks in changes.
 - New public APIs must include docstrings and type hints; add tests alongside the change.
-- Whenever `governor.yaml` changes, update `docs/governor-schema.json` to reflect the new configuration schema.
+- Whenever `governor.intent.yaml` changes, update `docs/intent-schema.md` accordingly.
+- Diagnostics are compiler-like: emit warnings/notes without modifying code or auto-fixing.
+- New suppressions (`# noqa`, ruff ignores) require justification text.
 
 ## Testing Rules
 - Any new public function or behaviour change requires a deterministic pytest covering the change.
@@ -25,7 +27,7 @@
 - Record commands executed and their results (stdout/stderr, exit codes).
 - Capture failures as evidence as well as successes.
 - Every Governor run must emit a versioned evidence bundle JSON.
-- Evidence includes environment notes (OS, Python, tool versions) and any template rendering events.
+- Evidence includes environment notes (OS, Python, tool versions), diagnostics, and any template rendering events.
 
 ## PR Review Checklist
 - [ ] Change is minimal and scoped to the task.

@@ -7,39 +7,76 @@ import yaml
 
 
 class ConfigError(RuntimeError):
-    """Raised when governor.yaml is invalid."""
+    """Raised when governor.intent.yaml is invalid."""
 
 
 @dataclasses.dataclass(frozen=True)
 class GateSpec:
-    """Gate definition from governor.yaml."""
+    """Gate definition from governor.intent.yaml."""
 
     kind: str
     cmd: str
 
 
 @dataclasses.dataclass(frozen=True)
-class Profile:
-    """Profile configuration with policies, gates, and environment."""
+class PathsConfig:
+    """Paths for generated artifacts."""
+
+    evidence_dir: str
+    outputs_path: str
+    sarif_path: str
+
+
+@dataclasses.dataclass(frozen=True)
+class DiagnosticsProfile:
+    """Diagnostics profile configuration."""
 
     name: str
-    env: dict[str, str]
-    policies: dict[str, Any]
-    gates: dict[str, GateSpec]
+    data: dict[str, Any]
+
+
+@dataclasses.dataclass(frozen=True)
+class IntentConfig:
+    """Intent configuration loaded from YAML."""
+
+    intent_id: str
+    description: str
+    scope_include: list[str]
+    scope_exclude: list[str]
+    gates: list[str]
+    diagnostics_profile: str
+    diagnostics_fatal: dict[str, list[str]]
+    diff_budgets: dict[str, Any]
+    allowed_paths: list[str]
+    forbidden_paths: list[str]
 
 
 @dataclasses.dataclass(frozen=True)
 class Config:
-    """Root configuration loaded from governor.yaml."""
+    """Root configuration loaded from governor.intent.yaml."""
 
-    schema_version: int
-    profiles: dict[str, Profile]
+    version: int
+    env: dict[str, str]
+    template_safety: dict[str, Any]
+    paths: PathsConfig
+    gates: dict[str, GateSpec]
+    diagnostics_profiles: dict[str, DiagnosticsProfile]
+    intents: dict[str, IntentConfig]
 
 
 def _ensure_mapping(value: Any, label: str) -> dict[str, Any]:
     """Ensure value is a mapping."""
     if not isinstance(value, dict):
         raise ConfigError(f"{label} must be a mapping")
+    return value
+
+
+def _ensure_list(value: Any, label: str) -> list[Any]:
+    """Ensure value is a list."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ConfigError(f"{label} must be a list")
     return value
 
 
@@ -58,75 +95,158 @@ def _require_keys(mapping: dict[str, Any], required: set[str], label: str) -> No
 
 
 def _parse_gate(name: str, data: Any) -> GateSpec:
-    """Parse a gate spec from governor.yaml."""
+    """Parse a gate spec from configuration."""
     gate_data = _ensure_mapping(data, f"gate {name}")
     _require_keys(gate_data, {"kind", "cmd"}, f"gate {name}")
     _ensure_only_keys(gate_data, {"kind", "cmd"}, f"gate {name}")
     kind = str(gate_data["kind"])
     if kind not in {"shell", "python"}:
         raise ConfigError(f"gate {name} has invalid kind: {kind}")
-    cmd = str(gate_data["cmd"])
+    cmd = str(gate_data["cmd"]).strip()
     if not cmd:
         raise ConfigError(f"gate {name} has empty cmd")
     return GateSpec(kind=kind, cmd=cmd)
 
 
-def _parse_env(data: Any, profile_name: str) -> dict[str, str]:
-    """Parse env mapping for a profile."""
-    env = _ensure_mapping(data, f"profiles.{profile_name}.env")
+def _parse_env(data: Any) -> dict[str, str]:
+    """Parse environment mapping."""
+    env = _ensure_mapping(data, "env")
     return {str(key): str(value) for key, value in env.items()}
 
 
-def _parse_policies(data: Any, profile_name: str) -> dict[str, Any]:
-    """Parse policies for a profile."""
-    policies = _ensure_mapping(data, f"profiles.{profile_name}.policies")
-    required = {
-        "diff_budgets",
-        "simplicity",
-        "evidence_retention",
-        "public_api",
-        "slop_diff",
-        "docs_policy",
-        "analysis",
-        "template_safety",
-    }
-    _require_keys(policies, required, f"profiles.{profile_name}.policies")
-    _ensure_only_keys(policies, required, f"profiles.{profile_name}.policies")
-    return policies
+def _parse_paths(data: Any) -> PathsConfig:
+    """Parse paths mapping."""
+    paths = _ensure_mapping(data, "paths")
+    _require_keys(paths, {"evidence_dir", "outputs_path", "sarif_path"}, "paths")
+    _ensure_only_keys(paths, {"evidence_dir", "outputs_path", "sarif_path"}, "paths")
+    return PathsConfig(
+        evidence_dir=str(paths["evidence_dir"]),
+        outputs_path=str(paths["outputs_path"]),
+        sarif_path=str(paths["sarif_path"]),
+    )
 
 
-def _parse_gates(data: Any, profile_name: str) -> dict[str, GateSpec]:
-    """Parse gate definitions for a profile."""
-    gates_data = _ensure_mapping(data, f"profiles.{profile_name}.gates")
-    gates: dict[str, GateSpec] = {}
-    for name, gate_data in gates_data.items():
-        gates[str(name)] = _parse_gate(str(name), gate_data)
-    return gates
+def _parse_diagnostics_profiles(data: Any) -> dict[str, DiagnosticsProfile]:
+    """Parse diagnostics profiles mapping."""
+    profiles = _ensure_mapping(data, "diagnostics_profiles")
+    parsed: dict[str, DiagnosticsProfile] = {}
+    for name, profile_data in profiles.items():
+        profile_map = _ensure_mapping(profile_data, f"diagnostics_profiles.{name}")
+        parsed[str(name)] = DiagnosticsProfile(name=str(name), data=profile_map)
+    if not parsed:
+        raise ConfigError("diagnostics_profiles must define at least one profile")
+    return parsed
 
 
-def load_config(path: str = "governor.yaml") -> Config:
-    """Load governor.yaml (schema v2) into a Config object."""
+def _parse_intents(data: Any) -> dict[str, IntentConfig]:
+    """Parse intents mapping."""
+    intents = _ensure_mapping(data, "intents")
+    parsed: dict[str, IntentConfig] = {}
+    for name, intent_data in intents.items():
+        intent_map = _ensure_mapping(intent_data, f"intents.{name}")
+        _require_keys(
+            intent_map,
+            {
+                "description",
+                "scope",
+                "gates",
+                "diagnostics_profile",
+                "diagnostics_fatal",
+                "diff_budgets",
+                "allowed_paths",
+                "forbidden_paths",
+            },
+            f"intents.{name}",
+        )
+        scope = _ensure_mapping(intent_map["scope"], f"intents.{name}.scope")
+        _require_keys(scope, {"include", "exclude"}, f"intents.{name}.scope")
+        include = _ensure_list(scope.get("include"), f"intents.{name}.scope.include")
+        exclude = _ensure_list(scope.get("exclude"), f"intents.{name}.scope.exclude")
+        gates = _ensure_list(intent_map.get("gates"), f"intents.{name}.gates")
+        diagnostics_fatal = _ensure_mapping(
+            intent_map.get("diagnostics_fatal"), f"intents.{name}.diagnostics_fatal"
+        )
+        _require_keys(
+            diagnostics_fatal,
+            {"categories", "codes"},
+            f"intents.{name}.diagnostics_fatal",
+        )
+        parsed[str(name)] = IntentConfig(
+            intent_id=str(name),
+            description=str(intent_map.get("description", "")),
+            scope_include=[str(p) for p in include],
+            scope_exclude=[str(p) for p in exclude],
+            gates=[str(g) for g in gates],
+            diagnostics_profile=str(intent_map.get("diagnostics_profile")),
+            diagnostics_fatal={
+                "categories": [str(c) for c in diagnostics_fatal.get("categories") or []],
+                "codes": [str(c) for c in diagnostics_fatal.get("codes") or []],
+            },
+            diff_budgets=dict(intent_map.get("diff_budgets") or {}),
+            allowed_paths=[str(p) for p in intent_map.get("allowed_paths") or []],
+            forbidden_paths=[str(p) for p in intent_map.get("forbidden_paths") or []],
+        )
+    if not parsed:
+        raise ConfigError("intents must define at least one intent")
+    return parsed
+
+
+def load_config(path: str = "governor.intent.yaml") -> Config:
+    """Load governor.intent.yaml into a Config object."""
     with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    data = _ensure_mapping(data, "governor.yaml")
-    _ensure_only_keys(data, {"schema_version", "profiles"}, "governor.yaml")
-    _require_keys(data, {"schema_version", "profiles"}, "governor.yaml")
+        data = yaml.safe_load(f)
+    if data is None:
+        data = {}
+    data = _ensure_mapping(data, path)
+    _ensure_only_keys(
+        data,
+        {
+            "version",
+            "env",
+            "template_safety",
+            "paths",
+            "gates",
+            "diagnostics_profiles",
+            "intents",
+        },
+        path,
+    )
+    _require_keys(
+        data,
+        {
+            "version",
+            "env",
+            "template_safety",
+            "paths",
+            "gates",
+            "diagnostics_profiles",
+            "intents",
+        },
+        path,
+    )
 
-    schema_version = int(data["schema_version"])
-    if schema_version != 2:
-        raise ConfigError(f"Unsupported governor.yaml schema_version: {schema_version}")
+    version = int(data["version"])
+    if version != 1:
+        raise ConfigError(f"Unsupported governor.intent.yaml version: {version}")
 
-    profiles_raw = _ensure_mapping(data["profiles"], "governor.yaml.profiles")
-    profiles: dict[str, Profile] = {}
-    for name, profile_data in profiles_raw.items():
-        profile_map = _ensure_mapping(profile_data, f"profiles.{name}")
-        _require_keys(profile_map, {"env", "policies", "gates"}, f"profiles.{name}")
-        _ensure_only_keys(profile_map, {"env", "policies", "gates"}, f"profiles.{name}")
-        env = _parse_env(profile_map["env"], str(name))
-        policies = _parse_policies(profile_map["policies"], str(name))
-        gates = _parse_gates(profile_map["gates"], str(name))
-        profiles[str(name)] = Profile(name=str(name), env=env, policies=policies, gates=gates)
+    env = _parse_env(data.get("env", {}))
+    template_safety = _ensure_mapping(data.get("template_safety"), "template_safety")
+    paths = _parse_paths(data["paths"])
 
-    if not profiles:
-        raise ConfigError("governor.yaml must define at least one profile")
-    return Config(schema_version=schema_version, profiles=profiles)
+    gates_map = _ensure_mapping(data["gates"], "gates")
+    gates: dict[str, GateSpec] = {}
+    for name, gate_data in gates_map.items():
+        gates[str(name)] = _parse_gate(str(name), gate_data)
+
+    diagnostics_profiles = _parse_diagnostics_profiles(data["diagnostics_profiles"])
+    intents = _parse_intents(data["intents"])
+
+    return Config(
+        version=version,
+        env=env,
+        template_safety=template_safety,
+        paths=paths,
+        gates=gates,
+        diagnostics_profiles=diagnostics_profiles,
+        intents=intents,
+    )

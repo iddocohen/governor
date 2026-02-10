@@ -10,6 +10,6 @@ acceptance_criteria:
   - "Variable interpolation works and is documented"
 ---
 This task validates Governor changes against `agent.md`, the intent in
-`intents/self_dogfood.yaml`, and the policies and gates in `governor.yaml`.
-It ensures the self-dogfooding workflow remains deterministic and evidence
+`governor.intent.yaml`, and the diagnostics/gates configured there. It
+ensures the self-dogfooding workflow remains deterministic and evidence
 is written for each run.

@@ -1,0 +1,34 @@
+# Diagnostics Model
+
+Governor emits deterministic diagnostics with a compiler-like structure.
+
+Each diagnostic includes:
+- `code` (e.g., `GOV_COMPLEXITY`)
+- `severity` (`info`, `warn`, `error`)
+- `category` (`simplicity`, `maintainability`, `perf`, `docs`, `architecture`, `risk`, `suppressions`, `testing`)
+- `location` (file/line/column)
+- `message` + `fix` guidance
+
+## Regression-Only Mode
+By default (`new_only: true`), diagnostics are computed for both base and head and
+only newly introduced diagnostics are reported. Ordering is stable by file/line/code.
+
+## Categories
+- **Ruff anti-slop**: simplification, bug patterns, modernization, performance, docs.
+- **Complexity**: cyclomatic thresholds and length budgets.
+- **Architecture**: import contracts from `docs/architecture-contracts.yaml`.
+- **Duplication**: repeated blocks introduced in added lines.
+- **Public API**: docstrings, type hints, missing tests.
+- **Junk markers**: TODO/FIXME, debug prints, commented-out code, broad exceptions.
+- **Suppressions**: new `# noqa` or ruff ignores require justification.
+- **Risk**: churn, spread, entropy.
+- **Refactor notes**: refactor-like detection and hotspot warnings.
+
+## Fatal Diagnostics
+Diagnostics do not fail the run by default. Intents can set
+`diagnostics_fatal` or a `fatal_severity` in a profile to make certain
+categories or severities blocking.
+
+## Mutation Testing (Nightly)
+Mutation testing runs via a scheduled or manual workflow and uploads results
+as artifacts. It is not executed on every PR.

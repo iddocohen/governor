@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "governor"
-version = "0.1.0"
+version = "0.3.0"
 description = "Deterministic Agentic PR Governor"
 authors = [{name = "Governor Team"}]
 readme = "README.md"
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-governor = "governor.run:main"
+governor = "governor.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "lib"}

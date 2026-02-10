@@ -5,6 +5,7 @@ __pycache__/
 governor.egg-info/
 .governor/
 .coverage
+.mutmut-cache/
 .DS_Store
 .idea/
 .vscode/

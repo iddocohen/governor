@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import dataclasses
 import subprocess
+from pathlib import Path
 
 
 @dataclasses.dataclass
-class DiffResult:
+class DiffSummary:
     """Summary of diff stats between two commits."""
 
     changed_files: list[str]
     total_added: int
     total_removed: int
-    changed_lines: dict[str, set[int]]
     file_stats: dict[str, tuple[int, int]]
+    added_lines: dict[str, set[int]]
+    removed_lines: dict[str, set[int]]
 
     @property
     def total_lines(self) -> int:
@@ -20,84 +22,167 @@ class DiffResult:
         return self.total_added + self.total_removed
 
 
-def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffResult:
-    """Return deterministic diff stats between two commits."""
-    cmd = ["git", "diff", "--numstat", base_sha, head_sha]
-    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        message = proc.stderr.strip() or proc.stdout.strip()
-        raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")
+def _run_git(repo_root: str, args: list[str]) -> subprocess.CompletedProcess:
+    """Run a git command and return the process."""
+    return subprocess.run(
+        ["git", *args],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _parse_numstat(output: str) -> tuple[list[str], dict[str, tuple[int, int]], int, int]:
+    """Parse git diff --numstat output."""
     changed_files: list[str] = []
+    file_stats: dict[str, tuple[int, int]] = {}
     total_added = 0
     total_removed = 0
-    file_stats: dict[str, tuple[int, int]] = {}
-    for line in proc.stdout.strip().splitlines():
+    for line in output.strip().splitlines():
         parts = line.split("\t")
         if len(parts) != 3:
             continue
         added_str, removed_str, path = parts
         added = int(added_str) if added_str.isdigit() else 0
         removed = int(removed_str) if removed_str.isdigit() else 0
-        total_added += added
-        total_removed += removed
         changed_files.append(path)
         file_stats[path] = (added, removed)
-    return DiffResult(
-        changed_files=changed_files,
-        total_added=total_added,
-        total_removed=total_removed,
-        changed_lines=_collect_changed_lines(base_sha, head_sha, changed_files, repo_root),
-        file_stats=file_stats,
-    )
+        total_added += added
+        total_removed += removed
+    return sorted(changed_files), file_stats, total_added, total_removed
 
 
-def _collect_changed_lines(
-    base_sha: str, head_sha: str, files: list[str], repo_root: str
-) -> dict[str, set[int]]:
-    """Collect changed line numbers per file using unified=0 diff."""
-    if not files:
-        return {}
-    cmd = ["git", "diff", "--unified=0", base_sha, head_sha, "--", *files]
-    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        message = proc.stderr.strip() or proc.stdout.strip()
-        raise RuntimeError(f"git diff failed (exit {proc.returncode}): {message}")
-    line_map: dict[str, set[int]] = {}
-    current_file: str | None = None
-    for line in proc.stdout.splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line[6:].strip()
-            line_map.setdefault(current_file, set())
-            continue
-        if not line.startswith("@@"):
-            continue
-        if current_file is None:
-            continue
-        parsed = _parse_hunk_header(line)
-        if not parsed:
-            continue
-        start, count = parsed
-        line_map[current_file].update(range(start, start + count))
-    return line_map
-
-
-def _parse_hunk_header(line: str) -> tuple[int, int] | None:
-    """Parse a unified diff hunk header into start/count."""
+def _parse_hunk_header(line: str) -> tuple[int, int, int, int] | None:
+    """Parse a unified diff hunk header."""
     if not line.startswith("@@"):
         return None
     parts = [part for part in line.split(" ") if part]
-    plus_part = next((part for part in parts if part.startswith("+")), "")
-    start_str, _, count_str = plus_part[1:].partition(",")
-    start = _parse_int(start_str)
-    count = _parse_int(count_str) if count_str else 1
-    if start is None or count is None:
+    old_part = next((part for part in parts if part.startswith("-")), "")
+    new_part = next((part for part in parts if part.startswith("+")), "")
+    old_start, old_count = _parse_range(old_part[1:])
+    new_start, new_count = _parse_range(new_part[1:])
+    if old_start is None or new_start is None:
         return None
+    return old_start, old_count, new_start, new_count
+
+
+def _parse_range(part: str) -> tuple[int | None, int]:
+    """Parse a diff range like '10,2' or '10'."""
+    if not part:
+        return None, 0
+    start_str, _, count_str = part.partition(",")
+    try:
+        start = int(start_str)
+    except ValueError:
+        return None, 0
+    count = 1
+    if count_str:
+        try:
+            count = int(count_str)
+        except ValueError:
+            count = 1
     return start, count
 
 
-def _parse_int(value: str) -> int | None:
-    """Parse an integer or return None."""
-    try:
-        return int(value)
-    except ValueError:
+def _parse_changed_lines(output: str) -> tuple[dict[str, set[int]], dict[str, set[int]]]:
+    """Parse git diff output into added/removed line maps."""
+    added_lines: dict[str, set[int]] = {}
+    removed_lines: dict[str, set[int]] = {}
+    current_file = None
+    old_line = 0
+    new_line = 0
+    for line in output.splitlines():
+        if line.startswith("+++ b/"):
+            current_file = line[6:].strip()
+            added_lines.setdefault(current_file, set())
+            removed_lines.setdefault(current_file, set())
+            continue
+        if line.startswith("@@"):
+            parsed = _parse_hunk_header(line)
+            if not parsed:
+                continue
+            old_line, _old_count, new_line, _new_count = parsed
+            continue
+        if current_file is None:
+            continue
+        if line.startswith("+") and not line.startswith("+++ "):
+            added_lines[current_file].add(new_line)
+            new_line += 1
+            continue
+        if line.startswith("-") and not line.startswith("--- "):
+            removed_lines[current_file].add(old_line)
+            old_line += 1
+            continue
+        if line.startswith(" ") or line == "":
+            old_line += 1
+            new_line += 1
+    return added_lines, removed_lines
+
+
+def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffSummary:
+    """Return deterministic diff stats between two commits."""
+    numstat = _run_git(repo_root, ["diff", "--numstat", base_sha, head_sha])
+    if numstat.returncode != 0:
+        message = numstat.stderr.strip() or numstat.stdout.strip()
+        raise RuntimeError(f"git diff --numstat failed: {message}")
+    changed_files, file_stats, total_added, total_removed = _parse_numstat(numstat.stdout)
+
+    diff = _run_git(repo_root, ["diff", "--unified=0", base_sha, head_sha])
+    if diff.returncode != 0:
+        message = diff.stderr.strip() or diff.stdout.strip()
+        raise RuntimeError(f"git diff failed: {message}")
+    added_lines, removed_lines = _parse_changed_lines(diff.stdout)
+    return DiffSummary(
+        changed_files=changed_files,
+        total_added=total_added,
+        total_removed=total_removed,
+        file_stats=file_stats,
+        added_lines=added_lines,
+        removed_lines=removed_lines,
+    )
+
+
+def read_file_at_commit(repo_root: str, sha: str, path: str) -> str | None:
+    """Read file content at a given commit SHA."""
+    proc = _run_git(repo_root, ["show", f"{sha}:{path}"])
+    if proc.returncode != 0:
         return None
+    return proc.stdout
+
+
+def list_tracked_files(repo_root: str, suffix: str | None = None) -> list[str]:
+    """Return tracked files in the repo, optionally filtered by suffix."""
+    proc = _run_git(repo_root, ["ls-files"])
+    if proc.returncode != 0:
+        return []
+    files = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    if suffix:
+        files = [path for path in files if path.endswith(suffix)]
+    return sorted(files)
+
+
+def list_renames(repo_root: str, base_sha: str, head_sha: str) -> list[tuple[str, str]]:
+    """Return list of renames detected between base and head."""
+    proc = _run_git(repo_root, ["diff", "--name-status", "-M", base_sha, head_sha])
+    if proc.returncode != 0:
+        return []
+    renames: list[tuple[str, str]] = []
+    for line in proc.stdout.splitlines():
+        parts = line.split("\t")
+        if parts and parts[0].startswith("R") and len(parts) >= 3:
+            renames.append((parts[1], parts[2]))
+    return renames
+
+
+def whitespace_only_change(repo_root: str, base_sha: str, head_sha: str) -> bool:
+    """Return True if changes are whitespace-only."""
+    proc = _run_git(repo_root, ["diff", "--ignore-all-space", "--name-only", base_sha, head_sha])
+    if proc.returncode != 0:
+        return False
+    return proc.stdout.strip() == ""
+
+
+def file_exists(repo_root: str, path: str) -> bool:
+    """Return True if a file exists under repo_root."""
+    return Path(repo_root, path).exists()

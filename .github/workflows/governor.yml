@@ -27,20 +27,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Select task from labels
-        id: task
-        run: |
-          TASK_PATH=$(python -m governor.autodiscover \
-            --mode labels \
-            --event-path "$GITHUB_EVENT_PATH" \
-            --tasks-dir tasks \
-            --default-task tasks/SELF-GOVERN.md)
-          echo "task_path=$TASK_PATH" >> "$GITHUB_OUTPUT"
-
       - name: Run Governor
         run: |
-          python -m governor.run \
-            --task "${{ steps.task.outputs.task_path }}" \
+          python -m governor \
+            --task "tasks/SELF-GOVERN.md" \
             --base-sha ${{ github.event.pull_request.base.sha }} \
             --head-sha ${{ github.event.pull_request.head.sha }}
 
@@ -51,3 +41,4 @@ jobs:
           path: |
             .governor/evidence/*.json
             .governor/outputs.json
+            .governor/diagnostics.sarif

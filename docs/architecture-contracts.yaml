@@ -1,0 +1,9 @@
+version: 1
+rules:
+  - id: "core_no_tests_import"
+    description: "Governor core must not import test modules"
+    sources:
+      - "lib/governor/**"
+    forbid_imports:
+      - "tests"
+      - "pytest"

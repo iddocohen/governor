@@ -1,16 +1,16 @@
-"""Agentic PR Governor package."""
+"""Governor package."""
 
 __all__ = [
+    "cli",
     "config",
     "intent",
     "tasks",
     "diff",
-    "policy",
     "render",
     "outputs",
     "scope",
-    "slop_checks",
-    "run",
+    "gates",
+    "diagnostics",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
