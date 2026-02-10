@@ -20,7 +20,7 @@ and output limits. Tasks can override the profile via front matter.
 ## Categories
 - **Ruff anti-slop**: simplification, bug patterns, modernization, performance, docs.
 - **Complexity**: cyclomatic thresholds and function/file length budgets.
-- **Architecture**: import contracts from `docs/architecture-contracts.yaml`.
+- **Architecture**: import contracts are configured inline in `governor.intent.yaml`.
 - **Duplication**: repeated blocks introduced in added lines, plus duplicate files/folders/functions.
 - **Public API**: docstrings, type hints, missing tests.
 - **Junk markers**: TODO/FIXME, debug prints, commented-out code, broad exceptions.

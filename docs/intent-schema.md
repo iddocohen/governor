@@ -74,8 +74,12 @@ diagnostics_profiles:
       justification_token: "justification:"
       severity: "warn"
     architecture:
-      contract_file: "docs/architecture-contracts.yaml"
       severity: "warn"
+      rules:
+        - id: "core_no_tests_import"
+          description: "Governor core must not import test modules"
+          sources: ["lib/governor/**"]
+          forbid_imports: ["tests", "pytest"]
     risk:
       churn_file_warn: 200
       churn_file_error: 400

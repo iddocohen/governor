@@ -12,7 +12,7 @@ import yaml
 from governor.diagnostics.model import Diagnostic, DiagnosticLocation, severity_from_setting
 
 
-def _load_contracts(repo_root: str, contract_file: str) -> list[dict[str, Any]]:
+def _load_contract_file(repo_root: str, contract_file: str) -> list[dict[str, Any]]:
     if not contract_file:
         return []
     path = os.path.join(repo_root, contract_file)
@@ -60,6 +60,18 @@ def _normalized_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return normalized
 
 
+def _load_rules(
+    repo_root: str, contract_config: dict[str, Any]
+) -> tuple[list[dict[str, Any]], str]:
+    inline_rules = contract_config.get("rules")
+    if isinstance(inline_rules, list):
+        return _normalized_rules(inline_rules), "governor.intent.yaml"
+    contract_file = str(contract_config.get("contract_file", ""))
+    if not contract_file:
+        return [], "governor.intent.yaml"
+    return _normalized_rules(_load_contract_file(repo_root, contract_file)), contract_file
+
+
 def _violations(imports: list[str], forbids: list[str]) -> list[str]:
     return [
         imp
@@ -103,9 +115,8 @@ def collect_architecture_diagnostics(
     contract_config: dict[str, Any],
 ) -> list[Diagnostic]:
     """Collect architecture import contract diagnostics."""
-    contract_file = str(contract_config.get("contract_file", ""))
     severity = severity_from_setting(contract_config.get("severity", "warn"))
-    rules = _normalized_rules(_load_contracts(repo_root, contract_file))
+    rules, evidence_source = _load_rules(repo_root, contract_config)
     diagnostics: list[Diagnostic] = []
     if not rules or severity is None:
         return diagnostics
@@ -118,5 +129,7 @@ def collect_architecture_diagnostics(
             continue
         imports = _imports_from_tree(tree)
         for rule in rules:
-            diagnostics.extend(_rule_diagnostics(path, imports, rule, severity, contract_file))
+            diagnostics.extend(
+                _rule_diagnostics(path, imports, rule, severity, evidence_source)
+            )
     return diagnostics
