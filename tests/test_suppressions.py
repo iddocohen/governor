@@ -1,3 +1,5 @@
+"""Suppression diagnostics tests."""
+
 from __future__ import annotations
 
 from governor.diagnostics.suppressions import collect_suppression_diagnostics

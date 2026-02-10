@@ -1,3 +1,5 @@
+"""Public API diagnostics tests."""
+
 from __future__ import annotations
 
 from governor.diagnostics.public_api import collect_public_api_diagnostics

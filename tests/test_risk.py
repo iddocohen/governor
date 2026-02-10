@@ -1,3 +1,5 @@
+"""Risk diagnostics tests."""
+
 from __future__ import annotations
 
 from governor.diagnostics.risk import collect_risk_diagnostics

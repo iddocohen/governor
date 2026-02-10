@@ -51,7 +51,7 @@ def load_task(path: str) -> Task:
     missing = [key for key in required if key not in meta]
     if missing:
         raise TaskParseError(f"Task missing required fields: {', '.join(missing)}")
-    extra = [key for key in meta.keys() if key not in required | optional]
+    extra = [key for key in meta if key not in required | optional]
     if extra:
         raise TaskParseError(f"Task front matter has unsupported fields: {', '.join(extra)}")
 

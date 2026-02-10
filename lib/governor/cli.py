@@ -4,8 +4,6 @@ import argparse
 import dataclasses
 import json
 import os
-import platform
-import subprocess
 import sys
 from dataclasses import asdict
 from typing import Any
@@ -18,13 +16,13 @@ from governor.diagnostics.engine import (
     diagnostics_summary_line,
     limit_diagnostics,
 )
-from governor.diagnostics.model import Diagnostic
 from governor.diff import compute_diff
 from governor.evidence import EvidenceInputs, GateResult, write_evidence
 from governor.gates import GateError, run_gates
 from governor.intent import IntentError, resolve_intent, resolve_profile
 from governor.outputs import OutputStore
 from governor.render import TemplateError, render_template, validate_template_policy
+from governor.reporting import emit_annotations, environment_summary, write_sarif
 from governor.scope import filter_diff
 from governor.tasks import Task, TaskParseError, load_task
 
@@ -81,103 +79,6 @@ def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
             "Base and head SHAs are required. Provide --base-sha/--head-sha or set GitHub env vars."
         )
     return base_sha, head_sha
-
-
-def _tool_version(cmd: list[str]) -> str:
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    except FileNotFoundError:
-        return "missing"
-    output = proc.stdout.strip() or proc.stderr.strip()
-    return output.split("\n", 1)[0]
-
-
-def _environment_summary() -> dict[str, Any]:
-    return {
-        "python": sys.version.split()[0],
-        "platform": platform.platform(),
-        "tools": {
-            "ruff": _tool_version(["ruff", "--version"]),
-            "black": _tool_version(["black", "--version"]),
-            "pytest": _tool_version(["pytest", "--version"]),
-        },
-    }
-
-
-def _annotation_line(diag: Diagnostic) -> str:
-    level = "notice"
-    if diag.severity == "warn":
-        level = "warning"
-    if diag.severity == "error":
-        level = "error"
-    location = ""
-    if diag.location:
-        line = diag.location.line or 1
-        column = diag.location.column or 1
-        location = f"file={diag.location.path},line={line},col={column}"
-    message = f"[{diag.code}] {diag.message}"
-    if diag.fix:
-        message = f"{message} ({diag.fix})"
-    return f"::{level} {location}::{message}".strip()
-
-
-def _emit_annotations(diagnostics: list[Diagnostic]) -> None:
-    for diag in diagnostics:
-        print(_annotation_line(diag))
-
-
-def _write_sarif(diagnostics: list[Diagnostic], path: str) -> None:
-    if not path:
-        return
-    rules = {}
-    results = []
-    for diag in diagnostics:
-        rules.setdefault(
-            diag.code,
-            {
-                "id": diag.code,
-                "name": diag.code,
-                "shortDescription": {"text": diag.message},
-                "fullDescription": {"text": diag.fix or diag.message},
-            },
-        )
-        result = {
-            "ruleId": diag.code,
-            "level": "warning" if diag.severity == "warn" else diag.severity,
-            "message": {"text": diag.message},
-        }
-        if diag.location:
-            result["locations"] = [
-                {
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": diag.location.path},
-                        "region": {
-                            "startLine": diag.location.line or 1,
-                            "startColumn": diag.location.column or 1,
-                        },
-                    }
-                }
-            ]
-        results.append(result)
-
-    sarif = {
-        "version": "2.1.0",
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "runs": [
-            {
-                "tool": {
-                    "driver": {
-                        "name": "Governor",
-                        "rules": list(rules.values()),
-                    }
-                },
-                "results": results,
-            }
-        ],
-    }
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(sarif, f, indent=2)
 
 
 def _render_templates(
@@ -245,11 +146,11 @@ def _run_diagnostics(context: RunContext, scoped_diff):
         )
     )
     display, truncated = limit_diagnostics(diagnostics, context.profile.data)
-    print(diagnostics_summary_line(summary))
+    sys.stdout.write(diagnostics_summary_line(summary) + "\n")
     if truncated:
-        print("Diagnostics output truncated per category; see evidence for full list.")
+        sys.stdout.write("Diagnostics output truncated per category; see evidence for full list.\n")
     if os.environ.get("GITHUB_ACTIONS"):
-        _emit_annotations(display)
+        emit_annotations(display)
     return diagnostics, summary, risk_signals, refactor_like, display
 
 
@@ -306,7 +207,7 @@ def _write_evidence_bundle(
             profile_name=context.profile.name,
             base_sha=context.base_sha,
             head_sha=context.head_sha,
-            env=_environment_summary(),
+            env=environment_summary(),
             diff_summary=diff_summary,
             gates=gate_results,
             diagnostics=diagnostics,
@@ -324,6 +225,7 @@ def _write_evidence_bundle(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run Governor from the command line."""
     parser = argparse.ArgumentParser(description="Deterministic Governor")
     parser.add_argument("--task", required=True, help="Task markdown file")
     parser.add_argument("--base-sha", help="Base commit SHA")
@@ -346,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         gate_results = _run_gate_stage(context, scoped_diff)
         decision = _final_decision(gate_results, diagnostics, summary, context)
 
-        _write_sarif(display, context.config.paths.sarif_path)
+        write_sarif(display, context.config.paths.sarif_path)
 
         evidence_path = _write_evidence_bundle(
             context,
@@ -359,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             refactor_like,
         )
 
-        print(f"Evidence: {evidence_path}")
+        sys.stdout.write(f"Evidence: {evidence_path}\n")
         return 0 if decision == "pass" else 1
     except (
         GovernorError,
@@ -369,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         GateError,
         TemplateError,
     ) as exc:
-        print(f"Governor error: {exc}")
+        sys.stderr.write(f"Governor error: {exc}\n")
         return 1
 
 

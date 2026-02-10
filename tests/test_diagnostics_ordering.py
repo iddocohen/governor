@@ -1,3 +1,5 @@
+"""Diagnostics ordering and truncation tests."""
+
 from __future__ import annotations
 
 from governor.diagnostics.engine import limit_diagnostics, sort_diagnostics

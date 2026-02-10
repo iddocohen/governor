@@ -57,9 +57,13 @@ def _churn_diagnostics(
     churn_by_file: dict[str, int],
     warn: int,
     error: int,
+    min_share: float,
 ) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
+    total = sum(churn_by_file.values())
     for path, churn in churn_by_file.items():
+        if total and (churn / total) < min_share:
+            continue
         file_sev = _severity_for(churn, warn, error)
         if file_sev:
             diagnostics.append(
@@ -137,7 +141,9 @@ def collect_risk_diagnostics(
     spread_error = int(settings.get("spread_error", 30))
     entropy_warn = float(settings.get("entropy_warn", 1.3))
     entropy_error = float(settings.get("entropy_error", 2.2))
-    entropy_min_churn = int(settings.get("entropy_min_churn", 15))
+    entropy_min_churn = int(settings.get("entropy_min_churn", 25))
+    entropy_min_files = int(settings.get("entropy_min_files", 3))
+    churn_min_share = float(settings.get("churn_min_share", 0.5))
     dir_spread_warn = int(settings.get("dir_spread_warn", 6))
     dir_spread_error = int(settings.get("dir_spread_error", 12))
     paths = _risk_paths(diff, settings)
@@ -145,10 +151,17 @@ def collect_risk_diagnostics(
     files_changed = len(paths)
     dirs_touched = _directories_touched(paths)
     entropy_values = [churn for churn in churn_by_file.values() if churn >= entropy_min_churn]
-    entropy = _entropy(entropy_values)
+    entropy = _entropy(entropy_values) if len(entropy_values) >= entropy_min_files else 0.0
 
     diagnostics: list[Diagnostic] = []
-    diagnostics.extend(_churn_diagnostics(churn_by_file, churn_file_warn, churn_file_error))
+    diagnostics.extend(
+        _churn_diagnostics(
+            churn_by_file,
+            churn_file_warn,
+            churn_file_error,
+            churn_min_share,
+        )
+    )
     diagnostics.extend(_spread_diagnostics(files_changed, spread_warn, spread_error))
     diagnostics.extend(_dir_spread_diagnostics(dirs_touched, dir_spread_warn, dir_spread_error))
     diagnostics.extend(_entropy_diagnostics(entropy, entropy_warn, entropy_error))

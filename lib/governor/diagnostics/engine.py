@@ -1,12 +1,27 @@
 from __future__ import annotations
 
 import dataclasses
-import os
 from typing import Any
 
 from governor.config import Config
+from governor.diagnostics.collectors import (
+    collect_architecture,
+    collect_complexity,
+    collect_duplicate_files,
+    collect_duplicate_folders,
+    collect_duplicate_functions,
+    collect_duplication,
+    collect_junk,
+    collect_public_api,
+    collect_refactor,
+    collect_risk,
+    collect_ruff,
+    collect_suppressions,
+    diagnostic_profile,
+)
 from governor.diagnostics.model import Diagnostic, DiagnosticsSummary, RiskSignals
-from governor.diff import DiffSummary, list_tracked_files, read_file_at_commit
+from governor.diagnostics.snapshot import build_snapshot
+from governor.diff import DiffSummary, list_tracked_files
 from governor.intent import IntentConfig
 from governor.scope import filter_paths
 
@@ -21,184 +36,6 @@ class DiagnosticsContext:
     diff: DiffSummary
     config: Config
     intent: IntentConfig
-
-
-def _read_head_file(repo_root: str, path: str) -> str | None:
-    """Read a file from the working tree."""
-    try:
-        with open(os.path.join(repo_root, path), "rb") as handle:
-            data = handle.read()
-    except FileNotFoundError:
-        return None
-    if b"\x00" in data:
-        return None
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-
-
-def _build_snapshot(repo_root: str, sha: str | None, paths: list[str]) -> dict[str, str]:
-    """Build a snapshot mapping of file contents."""
-    snapshot: dict[str, str] = {}
-    for path in paths:
-        content = (
-            read_file_at_commit(repo_root, sha, path) if sha else _read_head_file(repo_root, path)
-        )
-        if content is None:
-            continue
-        snapshot[path] = content
-    return snapshot
-
-
-def _diagnostic_profile(context: DiagnosticsContext) -> dict[str, Any]:
-    """Return the diagnostics profile dictionary for the intent."""
-    profile = context.config.diagnostics_profiles[context.intent.diagnostics_profile]
-    return profile.data
-
-
-def _collect_ruff(context: DiagnosticsContext, snapshot: dict[str, str]) -> list[Diagnostic]:
-    from governor.diagnostics.ruff import collect_ruff_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_ruff_diagnostics(
-        snapshot,
-        repo_root=context.repo_root,
-        ruff_config=profile.get("ruff", {}),
-    )
-
-
-def _collect_complexity(context: DiagnosticsContext, snapshot: dict[str, str]) -> list[Diagnostic]:
-    from governor.diagnostics.complexity import collect_complexity_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_complexity_diagnostics(snapshot, profile.get("complexity", {}))
-
-
-def _collect_architecture(
-    context: DiagnosticsContext, snapshot: dict[str, str]
-) -> list[Diagnostic]:
-    from governor.diagnostics.architecture import collect_architecture_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_architecture_diagnostics(
-        snapshot,
-        repo_root=context.repo_root,
-        contract_config=profile.get("architecture", {}),
-    )
-
-
-def _collect_public_api(context: DiagnosticsContext, snapshot: dict[str, str]) -> list[Diagnostic]:
-    from governor.diagnostics.public_api import collect_public_api_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_public_api_diagnostics(
-        snapshot,
-        diff=context.diff,
-        settings=profile.get("public_api", {}),
-    )
-
-
-def _collect_junk(context: DiagnosticsContext, snapshot: dict[str, str]) -> list[Diagnostic]:
-    from governor.diagnostics.junk import collect_junk_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_junk_diagnostics(
-        snapshot,
-        diff=context.diff,
-        settings=profile.get("junk_markers", {}),
-    )
-
-
-def _collect_duplication(
-    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
-) -> list[Diagnostic]:
-    from governor.diagnostics.duplication import collect_duplication_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_duplication_diagnostics(
-        snapshot,
-        base_snapshot=base_snapshot,
-        diff=context.diff,
-        settings=profile.get("duplication", {}),
-    )
-
-
-def _collect_duplicate_files(
-    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
-) -> list[Diagnostic]:
-    from governor.diagnostics.duplication import collect_duplicate_file_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_duplicate_file_diagnostics(
-        snapshot,
-        base_snapshot=base_snapshot,
-        diff=context.diff,
-        settings=profile.get("duplicate_files", {}),
-    )
-
-
-def _collect_duplicate_functions(
-    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
-) -> list[Diagnostic]:
-    from governor.diagnostics.duplication import collect_duplicate_function_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_duplicate_function_diagnostics(
-        snapshot,
-        base_snapshot=base_snapshot,
-        diff=context.diff,
-        settings=profile.get("duplicate_functions", {}),
-    )
-
-
-def _collect_duplicate_folders(
-    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
-) -> list[Diagnostic]:
-    from governor.diagnostics.duplication import collect_duplicate_folder_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_duplicate_folder_diagnostics(
-        snapshot,
-        base_snapshot=base_snapshot,
-        diff=context.diff,
-        settings=profile.get("duplicate_folders", {}),
-    )
-
-
-def _collect_suppressions(
-    context: DiagnosticsContext, snapshot: dict[str, str], ruff_diags: list[Diagnostic]
-) -> list[Diagnostic]:
-    from governor.diagnostics.suppressions import collect_suppression_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_suppression_diagnostics(
-        snapshot,
-        diff=context.diff,
-        settings=profile.get("suppression", {}),
-        ruff_diagnostics=ruff_diags,
-    )
-
-
-def _collect_risk(context: DiagnosticsContext) -> tuple[list[Diagnostic], RiskSignals]:
-    from governor.diagnostics.risk import collect_risk_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_risk_diagnostics(context.diff, profile.get("risk", {}))
-
-
-def _collect_refactor(context: DiagnosticsContext) -> tuple[list[Diagnostic], bool]:
-    from governor.diagnostics.refactor import collect_refactor_diagnostics
-
-    profile = _diagnostic_profile(context)
-    return collect_refactor_diagnostics(
-        context.repo_root,
-        context.base_sha,
-        context.head_sha,
-        context.diff,
-        profile.get("refactor", {}),
-        profile.get("hotspots", []),
-    )
 
 
 def _summary(diagnostics: list[Diagnostic]) -> DiagnosticsSummary:
@@ -264,7 +101,7 @@ def collect_diagnostics(
     context: DiagnosticsContext,
 ) -> tuple[list[Diagnostic], DiagnosticsSummary, RiskSignals, bool]:
     """Collect diagnostics, optionally filtering to new-only."""
-    profile = _diagnostic_profile(context)
+    profile = diagnostic_profile(context)
     changed_files = context.diff.changed_files
     scope_changed_only = bool(profile.get("diff_scope", {}).get("changed_files_only", True))
     files = [path for path in changed_files if path.endswith(".py")]
@@ -277,18 +114,18 @@ def collect_diagnostics(
         context.intent.scope_exclude,
     )
 
-    head_snapshot = _build_snapshot(context.repo_root, None, files)
-    base_snapshot = _build_snapshot(context.repo_root, context.base_sha, files)
-    base_all_snapshot = _build_snapshot(
+    head_snapshot = build_snapshot(context.repo_root, None, files)
+    base_snapshot = build_snapshot(context.repo_root, context.base_sha, files)
+    base_all_snapshot = build_snapshot(
         context.repo_root,
         context.base_sha,
         list_tracked_files(context.repo_root, ".py"),
     )
-    head_scope_snapshot = _build_snapshot(context.repo_root, None, scope_files)
-    base_scope_snapshot = _build_snapshot(context.repo_root, context.base_sha, scope_files)
+    head_scope_snapshot = build_snapshot(context.repo_root, None, scope_files)
+    base_scope_snapshot = build_snapshot(context.repo_root, context.base_sha, scope_files)
 
-    head_ruff = _collect_ruff(context, head_snapshot)
-    base_ruff = _collect_ruff(context, base_snapshot) if profile.get("new_only", True) else []
+    head_ruff = collect_ruff(context, head_snapshot)
+    base_ruff = collect_ruff(context, base_snapshot) if profile.get("new_only", True) else []
 
     head_diags: list[Diagnostic] = []
     base_diags: list[Diagnostic] = []
@@ -296,42 +133,40 @@ def collect_diagnostics(
     head_diags.extend(head_ruff)
     base_diags.extend(base_ruff)
 
-    head_diags.extend(_collect_complexity(context, head_snapshot))
+    head_diags.extend(collect_complexity(context, head_snapshot))
     base_diags.extend(
-        _collect_complexity(context, base_snapshot) if profile.get("new_only", True) else []
+        collect_complexity(context, base_snapshot) if profile.get("new_only", True) else []
     )
 
-    head_diags.extend(_collect_architecture(context, head_snapshot))
+    head_diags.extend(collect_architecture(context, head_snapshot))
     base_diags.extend(
-        _collect_architecture(context, base_snapshot) if profile.get("new_only", True) else []
+        collect_architecture(context, base_snapshot) if profile.get("new_only", True) else []
     )
 
-    head_diags.extend(_collect_public_api(context, head_snapshot))
+    head_diags.extend(collect_public_api(context, head_snapshot))
     base_diags.extend(
-        _collect_public_api(context, base_snapshot) if profile.get("new_only", True) else []
+        collect_public_api(context, base_snapshot) if profile.get("new_only", True) else []
     )
 
-    head_diags.extend(_collect_junk(context, head_snapshot))
-    base_diags.extend(
-        _collect_junk(context, base_snapshot) if profile.get("new_only", True) else []
-    )
+    head_diags.extend(collect_junk(context, head_snapshot))
+    base_diags.extend(collect_junk(context, base_snapshot) if profile.get("new_only", True) else [])
 
-    head_diags.extend(_collect_duplication(context, head_snapshot, base_all_snapshot))
-    head_diags.extend(_collect_duplicate_functions(context, head_snapshot, base_snapshot))
-    head_diags.extend(_collect_duplicate_files(context, head_scope_snapshot, base_scope_snapshot))
-    head_diags.extend(_collect_duplicate_folders(context, head_scope_snapshot, base_scope_snapshot))
+    head_diags.extend(collect_duplication(context, head_snapshot, base_all_snapshot))
+    head_diags.extend(collect_duplicate_functions(context, head_snapshot, base_snapshot))
+    head_diags.extend(collect_duplicate_files(context, head_scope_snapshot, base_scope_snapshot))
+    head_diags.extend(collect_duplicate_folders(context, head_scope_snapshot, base_scope_snapshot))
 
-    head_diags.extend(_collect_suppressions(context, head_snapshot, head_ruff))
+    head_diags.extend(collect_suppressions(context, head_snapshot, head_ruff))
     base_diags.extend(
-        _collect_suppressions(context, base_snapshot, base_ruff)
+        collect_suppressions(context, base_snapshot, base_ruff)
         if profile.get("new_only", True)
         else []
     )
 
-    risk_diags, risk_signals = _collect_risk(context)
+    risk_diags, risk_signals = collect_risk(context)
     head_diags.extend(risk_diags)
 
-    refactor_diags, refactor_like = _collect_refactor(context)
+    refactor_diags, refactor_like = collect_refactor(context)
     head_diags.extend(refactor_diags)
 
     if profile.get("new_only", True):
