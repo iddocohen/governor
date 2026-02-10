@@ -79,6 +79,99 @@ def _finalize_block(start_line: int | None, lines: list[str], min_lines: int) ->
     ]
 
 
+def _base_block_fingerprints(base_snapshot: dict[str, str], min_lines: int) -> dict[str, _Block]:
+    base_fingerprints: dict[str, _Block] = {}
+    for path in sorted(base_snapshot):
+        content = base_snapshot[path]
+        lines = content.splitlines()
+        if len(lines) < min_lines:
+            continue
+        for start in range(1, len(lines) - min_lines + 2):
+            block_lines = lines[start - 1 : start - 1 + min_lines]
+            normalized = [_normalize_line(line) for line in block_lines]
+            normalized = [line for line in normalized if line]
+            if len(normalized) < min_lines:
+                continue
+            fingerprint = "\n".join(normalized)
+            if fingerprint not in base_fingerprints:
+                base_fingerprints[fingerprint] = _Block(
+                    fingerprint=fingerprint,
+                    path=path,
+                    start_line=start,
+                    line_count=min_lines,
+                )
+    return base_fingerprints
+
+
+def _added_blocks(snapshot: dict[str, str], diff: DiffSummary, min_lines: int) -> list[_Block]:
+    added_blocks: list[_Block] = []
+    for path in sorted(snapshot):
+        content = snapshot[path]
+        if path not in diff.added_lines:
+            continue
+        lines = content.splitlines()
+        line_numbers = sorted(diff.added_lines.get(path, set()))
+        for block in _extract_blocks(lines, line_numbers, min_lines):
+            added_blocks.append(
+                _Block(
+                    fingerprint=block.fingerprint,
+                    path=path,
+                    start_line=block.start_line,
+                    line_count=block.line_count,
+                )
+            )
+    return added_blocks
+
+
+def _duplication_diagnostics(
+    added_blocks: list[_Block],
+    base_fingerprints: dict[str, _Block],
+    max_occ: int,
+    severity: str,
+) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    by_fingerprint: dict[str, list[_Block]] = {}
+    for block in added_blocks:
+        by_fingerprint.setdefault(block.fingerprint, []).append(block)
+
+    for fingerprint, blocks in by_fingerprint.items():
+        if len(blocks) > max_occ:
+            first, second = blocks[0], blocks[1]
+            diagnostics.append(
+                Diagnostic(
+                    code="GOV_DUPLICATION",
+                    severity=severity,
+                    category="maintainability",
+                    message=(
+                        f"Duplicate block introduced at {first.path}:{first.start_line} "
+                        f"and {second.path}:{second.start_line}"
+                    ),
+                    fix="Consider factoring the duplicated logic into a shared helper.",
+                    location=DiagnosticLocation(path=first.path, line=first.start_line, column=1),
+                    evidence=["duplication"],
+                )
+            )
+            continue
+        if fingerprint in base_fingerprints:
+            base_block = base_fingerprints[fingerprint]
+            block = blocks[0]
+            diagnostics.append(
+                Diagnostic(
+                    code="GOV_DUPLICATION",
+                    severity=severity,
+                    category="maintainability",
+                    message=(
+                        f"Duplicate block introduced at {block.path}:{block.start_line} "
+                        f"matches {base_block.path}:{base_block.start_line}"
+                    ),
+                    fix="Consider factoring the duplicated logic into a shared helper.",
+                    location=DiagnosticLocation(path=block.path, line=block.start_line, column=1),
+                    evidence=["duplication"],
+                )
+            )
+    return diagnostics
+
+
 def _fingerprints_by_file(snapshot: dict[str, str], min_lines: int) -> dict[str, list[str]]:
     by_fingerprint: dict[str, list[str]] = {}
     for path in sorted(snapshot):
@@ -205,87 +298,9 @@ def collect_duplication_diagnostics(
     min_lines = int(settings.get("min_lines", 4))
     max_occ = int(settings.get("max_occurrences", 1))
     severity = str(settings.get("severity", "warn"))
-
-    base_fingerprints: dict[str, _Block] = {}
-    for path in sorted(base_snapshot):
-        content = base_snapshot[path]
-        lines = content.splitlines()
-        if len(lines) < min_lines:
-            continue
-        for start in range(1, len(lines) - min_lines + 2):
-            block_lines = lines[start - 1 : start - 1 + min_lines]
-            normalized = [_normalize_line(line) for line in block_lines]
-            normalized = [line for line in normalized if line]
-            if len(normalized) < min_lines:
-                continue
-            fingerprint = "\n".join(normalized)
-            if fingerprint not in base_fingerprints:
-                base_fingerprints[fingerprint] = _Block(
-                    fingerprint=fingerprint,
-                    path=path,
-                    start_line=start,
-                    line_count=min_lines,
-                )
-
-    added_blocks: list[_Block] = []
-    for path in sorted(snapshot):
-        content = snapshot[path]
-        if path not in diff.added_lines:
-            continue
-        lines = content.splitlines()
-        line_numbers = sorted(diff.added_lines.get(path, set()))
-        for block in _extract_blocks(lines, line_numbers, min_lines):
-            added_blocks.append(
-                _Block(
-                    fingerprint=block.fingerprint,
-                    path=path,
-                    start_line=block.start_line,
-                    line_count=block.line_count,
-                )
-            )
-
-    diagnostics: list[Diagnostic] = []
-
-    by_fingerprint: dict[str, list[_Block]] = {}
-    for block in added_blocks:
-        by_fingerprint.setdefault(block.fingerprint, []).append(block)
-
-    for fingerprint, blocks in by_fingerprint.items():
-        if len(blocks) > max_occ:
-            first, second = blocks[0], blocks[1]
-            diagnostics.append(
-                Diagnostic(
-                    code="GOV_DUPLICATION",
-                    severity=severity,
-                    category="maintainability",
-                    message=(
-                        f"Duplicate block introduced at {first.path}:{first.start_line} "
-                        f"and {second.path}:{second.start_line}"
-                    ),
-                    fix="Consider factoring the duplicated logic into a shared helper.",
-                    location=DiagnosticLocation(path=first.path, line=first.start_line, column=1),
-                    evidence=["duplication"],
-                )
-            )
-            continue
-        if fingerprint in base_fingerprints:
-            base_block = base_fingerprints[fingerprint]
-            block = blocks[0]
-            diagnostics.append(
-                Diagnostic(
-                    code="GOV_DUPLICATION",
-                    severity=severity,
-                    category="maintainability",
-                    message=(
-                        f"Duplicate block introduced at {block.path}:{block.start_line} "
-                        f"matches {base_block.path}:{base_block.start_line}"
-                    ),
-                    fix="Consider factoring the duplicated logic into a shared helper.",
-                    location=DiagnosticLocation(path=block.path, line=block.start_line, column=1),
-                    evidence=["duplication"],
-                )
-            )
-    return diagnostics
+    base_fingerprints = _base_block_fingerprints(base_snapshot, min_lines)
+    added_blocks = _added_blocks(snapshot, diff, min_lines)
+    return _duplication_diagnostics(added_blocks, base_fingerprints, max_occ, severity)
 
 
 def collect_duplicate_file_diagnostics(
