@@ -129,7 +129,5 @@ def collect_architecture_diagnostics(
             continue
         imports = _imports_from_tree(tree)
         for rule in rules:
-            diagnostics.extend(
-                _rule_diagnostics(path, imports, rule, severity, evidence_source)
-            )
+            diagnostics.extend(_rule_diagnostics(path, imports, rule, severity, evidence_source))
     return diagnostics
