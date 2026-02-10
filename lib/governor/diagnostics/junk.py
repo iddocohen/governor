@@ -103,19 +103,20 @@ def _commented_code_diagnostic(
     ]
 
 
-def _has_log_or_raise(node: ast.ExceptHandler) -> bool:
-    for child in ast.walk(node):
-        if isinstance(child, ast.Raise):
-            return True
-        if isinstance(child, ast.Call):
-            func = child.func
-            if isinstance(func, ast.Attribute):
-                name = func.attr
-                if name in {"exception", "error", "warning", "critical"}:
-                    return True
-            if isinstance(func, ast.Name) and func.id in {"print", "logging"}:
-                return True
+def _log_call(child: ast.Call) -> bool:
+    func = child.func
+    if isinstance(func, ast.Attribute):
+        return func.attr in {"exception", "error", "warning", "critical"}
+    if isinstance(func, ast.Name):
+        return func.id in {"print", "logging"}
     return False
+
+
+def _has_log_or_raise(node: ast.ExceptHandler) -> bool:
+    return any(
+        isinstance(child, ast.Raise) or (isinstance(child, ast.Call) and _log_call(child))
+        for child in ast.walk(node)
+    )
 
 
 def _is_broad_exception(node: ast.ExceptHandler) -> bool:

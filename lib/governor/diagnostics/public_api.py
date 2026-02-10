@@ -109,19 +109,45 @@ def _diagnose_public_nodes(
     diagnostics: list[Diagnostic] = []
     public_symbols_found = False
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and _is_public(node.name):
-            if node.lineno not in changed_lines:
-                continue
+        class_diags, class_found = _public_class_diagnostics(node, path, changed_lines, doc_sev)
+        func_diags, func_found = _public_function_diagnostics(
+            node, path, changed_lines, doc_sev, type_sev
+        )
+        if class_found or func_found:
             public_symbols_found = True
-            diagnostics.extend(_class_docstring_diagnostics(node, path, doc_sev))
-            continue
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_public(node.name):
-            if node.lineno not in changed_lines:
-                continue
-            public_symbols_found = True
-            diagnostics.extend(_function_docstring_diagnostics(node, path, doc_sev))
-            diagnostics.extend(_function_type_hint_diagnostics(node, path, type_sev))
+        diagnostics.extend(class_diags)
+        diagnostics.extend(func_diags)
     return diagnostics, public_symbols_found
+
+
+def _public_class_diagnostics(
+    node: ast.stmt,
+    path: str,
+    changed_lines: set[int],
+    doc_sev: str | None,
+) -> tuple[list[Diagnostic], bool]:
+    if not isinstance(node, ast.ClassDef):
+        return [], False
+    if not _is_public(node.name) or node.lineno not in changed_lines:
+        return [], False
+    return _class_docstring_diagnostics(node, path, doc_sev), True
+
+
+def _public_function_diagnostics(
+    node: ast.stmt,
+    path: str,
+    changed_lines: set[int],
+    doc_sev: str | None,
+    type_sev: str | None,
+) -> tuple[list[Diagnostic], bool]:
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return [], False
+    if not _is_public(node.name) or node.lineno not in changed_lines:
+        return [], False
+    diagnostics: list[Diagnostic] = []
+    diagnostics.extend(_function_docstring_diagnostics(node, path, doc_sev))
+    diagnostics.extend(_function_type_hint_diagnostics(node, path, type_sev))
+    return diagnostics, True
 
 
 def collect_public_api_diagnostics(

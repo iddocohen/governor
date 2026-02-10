@@ -66,6 +66,32 @@ def _run_ruff_for_content(
         return []
 
 
+def _diagnostic_from_item(
+    item: dict[str, Any],
+    path: str,
+    severity_default: str,
+    code_severity: dict[str, str],
+) -> Diagnostic:
+    code = str(item.get("code"))
+    location = item.get("location") or {}
+    line = location.get("row")
+    column = location.get("column")
+    message = str(item.get("message") or "")
+    fix = ""
+    if item.get("fix"):
+        fix = str(item["fix"].get("message") or "")
+    severity = code_severity.get(code, severity_default)
+    return Diagnostic(
+        code=f"GOV_RUFF_{code}",
+        severity=severity,
+        category=_category_for_code(code),
+        message=message,
+        fix=fix,
+        location=DiagnosticLocation(path=path, line=line, column=column),
+        evidence=[f"ruff:{code}"],
+    )
+
+
 def collect_ruff_diagnostics(
     snapshot: dict[str, str], repo_root: str, ruff_config: dict[str, Any]
 ) -> list[Diagnostic]:
@@ -81,25 +107,7 @@ def collect_ruff_diagnostics(
         if not path.endswith(".py"):
             continue
         items = _run_ruff_for_content(repo_root, path, content, select, ignore)
-        for item in items:
-            code = str(item.get("code"))
-            location = item.get("location") or {}
-            line = location.get("row")
-            column = location.get("column")
-            message = str(item.get("message") or "")
-            fix = ""
-            if item.get("fix"):
-                fix = str(item["fix"].get("message") or "")
-            severity = code_severity.get(code, severity_default)
-            diagnostics.append(
-                Diagnostic(
-                    code=f"GOV_RUFF_{code}",
-                    severity=severity,
-                    category=_category_for_code(code),
-                    message=message,
-                    fix=fix,
-                    location=DiagnosticLocation(path=path, line=line, column=column),
-                    evidence=[f"ruff:{code}"],
-                )
-            )
+        diagnostics.extend(
+            _diagnostic_from_item(item, path, severity_default, code_severity) for item in items
+        )
     return diagnostics

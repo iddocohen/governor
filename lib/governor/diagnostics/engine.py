@@ -40,6 +40,17 @@ class DiagnosticsContext:
     intent: IntentConfig
 
 
+@dataclasses.dataclass(frozen=True)
+class SnapshotSet:
+    """Snapshots used for diagnostics collection."""
+
+    head: dict[str, str]
+    base: dict[str, str]
+    base_all: dict[str, str]
+    head_scope: dict[str, str]
+    base_scope: dict[str, str]
+
+
 def _summary(diagnostics: list[Diagnostic]) -> DiagnosticsSummary:
     """Summarize diagnostics by severity."""
     errors = sum(1 for diag in diagnostics if diag.severity == "error")
@@ -99,71 +110,104 @@ def _filter_new_only(head: list[Diagnostic], base: list[Diagnostic]) -> list[Dia
     return [diag for diag in head if diag.key() not in base_keys]
 
 
-def collect_diagnostics(
-    context: DiagnosticsContext,
-) -> tuple[list[Diagnostic], DiagnosticsSummary, RiskSignals, bool]:
-    """Collect diagnostics, optionally filtering to new-only."""
-    profile = diagnostic_profile(context)
+def _tracked_python_files(context: DiagnosticsContext, profile: dict[str, Any]) -> list[str]:
     changed_files = context.diff.changed_files
     scope_changed_only = bool(profile.get("diff_scope", {}).get("changed_files_only", True))
     files = [path for path in changed_files if path.endswith(".py")]
     if not scope_changed_only:
         files = list_tracked_files(context.repo_root, ".py")
+    return files
 
-    scope_files = filter_paths(
+
+def _scope_files(context: DiagnosticsContext) -> list[str]:
+    return filter_paths(
         list_tracked_files(context.repo_root),
         context.intent.scope_include,
         context.intent.scope_exclude,
     )
 
-    head_snapshot = build_snapshot(context.repo_root, None, files)
-    base_snapshot = build_snapshot(context.repo_root, context.base_sha, files)
-    base_all_snapshot = build_snapshot(
-        context.repo_root,
-        context.base_sha,
-        list_tracked_files(context.repo_root, ".py"),
+
+def _build_snapshots(context: DiagnosticsContext, files: list[str]) -> SnapshotSet:
+    scope_files = _scope_files(context)
+    return SnapshotSet(
+        head=build_snapshot(context.repo_root, None, files),
+        base=build_snapshot(context.repo_root, context.base_sha, files),
+        base_all=build_snapshot(
+            context.repo_root,
+            context.base_sha,
+            list_tracked_files(context.repo_root, ".py"),
+        ),
+        head_scope=build_snapshot(context.repo_root, None, scope_files),
+        base_scope=build_snapshot(context.repo_root, context.base_sha, scope_files),
     )
-    head_scope_snapshot = build_snapshot(context.repo_root, None, scope_files)
-    base_scope_snapshot = build_snapshot(context.repo_root, context.base_sha, scope_files)
 
-    head_ruff = collect_ruff(context, head_snapshot)
-    base_ruff = collect_ruff(context, base_snapshot) if profile.get("new_only", True) else []
 
+def _extend_dual(
+    context: DiagnosticsContext,
+    profile: dict[str, Any],
+    head_diags: list[Diagnostic],
+    base_diags: list[Diagnostic],
+    collector,
+    head_snapshot: dict[str, str],
+    base_snapshot: dict[str, str],
+) -> None:
+    head_diags.extend(collector(context, head_snapshot))
+    if profile.get("new_only", True):
+        base_diags.extend(collector(context, base_snapshot))
+
+
+def _collect_head_base(
+    context: DiagnosticsContext, snapshots: SnapshotSet, profile: dict[str, Any]
+) -> tuple[list[Diagnostic], list[Diagnostic], list[Diagnostic], list[Diagnostic]]:
     head_diags: list[Diagnostic] = []
     base_diags: list[Diagnostic] = []
 
+    head_ruff = collect_ruff(context, snapshots.head)
+    base_ruff = collect_ruff(context, snapshots.base) if profile.get("new_only", True) else []
     head_diags.extend(head_ruff)
     base_diags.extend(base_ruff)
 
-    head_diags.extend(collect_complexity(context, head_snapshot))
-    base_diags.extend(
-        collect_complexity(context, base_snapshot) if profile.get("new_only", True) else []
+    _extend_dual(
+        context, profile, head_diags, base_diags, collect_complexity, snapshots.head, snapshots.base
+    )
+    _extend_dual(
+        context,
+        profile,
+        head_diags,
+        base_diags,
+        collect_architecture,
+        snapshots.head,
+        snapshots.base,
+    )
+    _extend_dual(
+        context, profile, head_diags, base_diags, collect_public_api, snapshots.head, snapshots.base
+    )
+    _extend_dual(
+        context, profile, head_diags, base_diags, collect_junk, snapshots.head, snapshots.base
     )
 
-    head_diags.extend(collect_architecture(context, head_snapshot))
-    base_diags.extend(
-        collect_architecture(context, base_snapshot) if profile.get("new_only", True) else []
+    head_diags.extend(collect_duplication(context, snapshots.head, snapshots.base_all))
+    head_diags.extend(collect_duplicate_functions(context, snapshots.head, snapshots.base))
+    head_diags.extend(collect_duplicate_files(context, snapshots.head_scope, snapshots.base_scope))
+    head_diags.extend(
+        collect_duplicate_folders(context, snapshots.head_scope, snapshots.base_scope)
     )
 
-    head_diags.extend(collect_public_api(context, head_snapshot))
-    base_diags.extend(
-        collect_public_api(context, base_snapshot) if profile.get("new_only", True) else []
-    )
+    head_diags.extend(collect_suppressions(context, snapshots.head, head_ruff))
+    if profile.get("new_only", True):
+        base_diags.extend(collect_suppressions(context, snapshots.base, base_ruff))
 
-    head_diags.extend(collect_junk(context, head_snapshot))
-    base_diags.extend(collect_junk(context, base_snapshot) if profile.get("new_only", True) else [])
+    return head_diags, base_diags, head_ruff, base_ruff
 
-    head_diags.extend(collect_duplication(context, head_snapshot, base_all_snapshot))
-    head_diags.extend(collect_duplicate_functions(context, head_snapshot, base_snapshot))
-    head_diags.extend(collect_duplicate_files(context, head_scope_snapshot, base_scope_snapshot))
-    head_diags.extend(collect_duplicate_folders(context, head_scope_snapshot, base_scope_snapshot))
 
-    head_diags.extend(collect_suppressions(context, head_snapshot, head_ruff))
-    base_diags.extend(
-        collect_suppressions(context, base_snapshot, base_ruff)
-        if profile.get("new_only", True)
-        else []
-    )
+def collect_diagnostics(
+    context: DiagnosticsContext,
+) -> tuple[list[Diagnostic], DiagnosticsSummary, RiskSignals, bool]:
+    """Collect diagnostics, optionally filtering to new-only."""
+    profile = diagnostic_profile(context)
+    files = _tracked_python_files(context, profile)
+    snapshots = _build_snapshots(context, files)
+    head_diags, base_diags, _head_ruff, _base_ruff = _collect_head_base(context, snapshots, profile)
 
     risk_diags, risk_signals = collect_risk(context)
     head_diags.extend(risk_diags)

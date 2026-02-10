@@ -138,66 +138,74 @@ def _parse_diagnostics_profiles(data: Any) -> dict[str, DiagnosticsProfile]:
     return parsed
 
 
+def _parse_scope(intent_map: dict[str, Any], name: str) -> tuple[list[Any], list[Any]]:
+    scope = _ensure_mapping(intent_map["scope"], f"intents.{name}.scope")
+    _require_keys(scope, {"include", "exclude"}, f"intents.{name}.scope")
+    include = _ensure_list(scope.get("include"), f"intents.{name}.scope.include")
+    exclude = _ensure_list(scope.get("exclude"), f"intents.{name}.scope.exclude")
+    return include, exclude
+
+
+def _parse_diagnostics_fatal(intent_map: dict[str, Any], name: str) -> dict[str, list[str]]:
+    diagnostics_fatal = _ensure_mapping(
+        intent_map.get("diagnostics_fatal"), f"intents.{name}.diagnostics_fatal"
+    )
+    _require_keys(
+        diagnostics_fatal,
+        {"categories", "codes"},
+        f"intents.{name}.diagnostics_fatal",
+    )
+    return {
+        "categories": [str(c) for c in diagnostics_fatal.get("categories") or []],
+        "codes": [str(c) for c in diagnostics_fatal.get("codes") or []],
+    }
+
+
+def _parse_intent(name: str, intent_data: Any) -> IntentConfig:
+    intent_map = _ensure_mapping(intent_data, f"intents.{name}")
+    _require_keys(
+        intent_map,
+        {
+            "description",
+            "scope",
+            "gates",
+            "diagnostics_profile",
+            "diagnostics_fatal",
+            "diff_budgets",
+            "allowed_paths",
+            "forbidden_paths",
+        },
+        f"intents.{name}",
+    )
+    include, exclude = _parse_scope(intent_map, name)
+    gates = _ensure_list(intent_map.get("gates"), f"intents.{name}.gates")
+    diagnostics_fatal = _parse_diagnostics_fatal(intent_map, name)
+    return IntentConfig(
+        intent_id=str(name),
+        description=str(intent_map.get("description", "")),
+        scope_include=[str(p) for p in include],
+        scope_exclude=[str(p) for p in exclude],
+        gates=[str(g) for g in gates],
+        diagnostics_profile=str(intent_map.get("diagnostics_profile")),
+        diagnostics_fatal=diagnostics_fatal,
+        diff_budgets=dict(intent_map.get("diff_budgets") or {}),
+        allowed_paths=[str(p) for p in intent_map.get("allowed_paths") or []],
+        forbidden_paths=[str(p) for p in intent_map.get("forbidden_paths") or []],
+    )
+
+
 def _parse_intents(data: Any) -> dict[str, IntentConfig]:
     """Parse intents mapping."""
     intents = _ensure_mapping(data, "intents")
     parsed: dict[str, IntentConfig] = {}
     for name, intent_data in intents.items():
-        intent_map = _ensure_mapping(intent_data, f"intents.{name}")
-        _require_keys(
-            intent_map,
-            {
-                "description",
-                "scope",
-                "gates",
-                "diagnostics_profile",
-                "diagnostics_fatal",
-                "diff_budgets",
-                "allowed_paths",
-                "forbidden_paths",
-            },
-            f"intents.{name}",
-        )
-        scope = _ensure_mapping(intent_map["scope"], f"intents.{name}.scope")
-        _require_keys(scope, {"include", "exclude"}, f"intents.{name}.scope")
-        include = _ensure_list(scope.get("include"), f"intents.{name}.scope.include")
-        exclude = _ensure_list(scope.get("exclude"), f"intents.{name}.scope.exclude")
-        gates = _ensure_list(intent_map.get("gates"), f"intents.{name}.gates")
-        diagnostics_fatal = _ensure_mapping(
-            intent_map.get("diagnostics_fatal"), f"intents.{name}.diagnostics_fatal"
-        )
-        _require_keys(
-            diagnostics_fatal,
-            {"categories", "codes"},
-            f"intents.{name}.diagnostics_fatal",
-        )
-        parsed[str(name)] = IntentConfig(
-            intent_id=str(name),
-            description=str(intent_map.get("description", "")),
-            scope_include=[str(p) for p in include],
-            scope_exclude=[str(p) for p in exclude],
-            gates=[str(g) for g in gates],
-            diagnostics_profile=str(intent_map.get("diagnostics_profile")),
-            diagnostics_fatal={
-                "categories": [str(c) for c in diagnostics_fatal.get("categories") or []],
-                "codes": [str(c) for c in diagnostics_fatal.get("codes") or []],
-            },
-            diff_budgets=dict(intent_map.get("diff_budgets") or {}),
-            allowed_paths=[str(p) for p in intent_map.get("allowed_paths") or []],
-            forbidden_paths=[str(p) for p in intent_map.get("forbidden_paths") or []],
-        )
+        parsed[str(name)] = _parse_intent(str(name), intent_data)
     if not parsed:
         raise ConfigError("intents must define at least one intent")
     return parsed
 
 
-def load_config(path: str = "governor.intent.yaml") -> Config:
-    """Load governor.intent.yaml into a Config object."""
-    with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f)
-    if data is None:
-        data = {}
-    data = _ensure_mapping(data, path)
+def _validate_root(data: dict[str, Any], path: str) -> None:
     _ensure_only_keys(
         data,
         {
@@ -225,6 +233,24 @@ def load_config(path: str = "governor.intent.yaml") -> Config:
         path,
     )
 
+
+def _parse_gates(data: Any) -> dict[str, GateSpec]:
+    gates_map = _ensure_mapping(data, "gates")
+    gates: dict[str, GateSpec] = {}
+    for name, gate_data in gates_map.items():
+        gates[str(name)] = _parse_gate(str(name), gate_data)
+    return gates
+
+
+def load_config(path: str = "governor.intent.yaml") -> Config:
+    """Load governor.intent.yaml into a Config object."""
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    if data is None:
+        data = {}
+    data = _ensure_mapping(data, path)
+    _validate_root(data, path)
+
     version = int(data["version"])
     if version != 1:
         raise ConfigError(f"Unsupported governor.intent.yaml version: {version}")
@@ -233,10 +259,7 @@ def load_config(path: str = "governor.intent.yaml") -> Config:
     template_safety = _ensure_mapping(data.get("template_safety"), "template_safety")
     paths = _parse_paths(data["paths"])
 
-    gates_map = _ensure_mapping(data["gates"], "gates")
-    gates: dict[str, GateSpec] = {}
-    for name, gate_data in gates_map.items():
-        gates[str(name)] = _parse_gate(str(name), gate_data)
+    gates = _parse_gates(data["gates"])
 
     diagnostics_profiles = _parse_diagnostics_profiles(data["diagnostics_profiles"])
     intents = _parse_intents(data["intents"])

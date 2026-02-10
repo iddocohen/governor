@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from governor.gates import _coverage_command, _parse_coverage
+from governor.gate_coverage import coverage_command, parse_coverage
 
 
 def test_parse_coverage_percent() -> None:
@@ -12,18 +12,18 @@ def test_parse_coverage_percent() -> None:
     ---------------------------
     TOTAL     10      2    80%
     """
-    assert _parse_coverage(output) == 80.0
+    assert parse_coverage(output) == 80.0
 
 
 def test_parse_coverage_percent_with_decimal() -> None:
     """Parse coverage percent with decimals."""
     output = "TOTAL 100  20  79.5%"
-    assert _parse_coverage(output) == 79.5
+    assert parse_coverage(output) == 79.5
 
 
 def test_coverage_command_includes_targets() -> None:
     """Ensure coverage command includes include/omit targets."""
-    cmd = _coverage_command({"include": ["lib", "tests"], "omit": ["*/migrations/*"]})
+    cmd = coverage_command({"include": ["lib", "tests"], "omit": ["*/migrations/*"]})
     assert "--cov" in cmd
     assert "lib" in cmd
     assert "tests" in cmd

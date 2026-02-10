@@ -57,28 +57,44 @@ def _extract_path(expr: str) -> tuple[list[str], str]:
     except SyntaxError as exc:
         raise TemplateError(f"Invalid expression: {expr}") from exc
 
-    def walk(n: ast.AST) -> list[str]:
-        """Walk AST nodes and return the lookup path."""
-        if isinstance(n, ast.Name):
-            if n.id != "outputs":
-                raise TemplateError("Only 'outputs' root is allowed")
-            return []
-        if isinstance(n, ast.Attribute):
-            return walk(n.value) + [n.attr]
-        if isinstance(n, ast.Subscript):
-            if isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str):
-                key = n.slice.value
-            elif isinstance(n.slice, ast.Str):  # pragma: no cover - Py<3.8 compatibility
-                key = n.slice.s
-            else:
-                raise TemplateError("Subscript must be a string literal")
-            return walk(n.value) + [key]
-        raise TemplateError("Unsupported expression element")
-
-    path = walk(node)
+    path = _walk_output_path(node)
     if not path:
         raise TemplateError("Expression must reference a key within outputs")
     return path, expr.strip()
+
+
+def _walk_output_path(node: ast.AST) -> list[str]:
+    """Walk AST nodes and return the lookup path."""
+    if isinstance(node, ast.Name):
+        return _path_from_name(node)
+    if isinstance(node, ast.Attribute):
+        return _path_from_attribute(node)
+    if isinstance(node, ast.Subscript):
+        return _path_from_subscript(node)
+    raise TemplateError("Unsupported expression element")
+
+
+def _path_from_name(node: ast.Name) -> list[str]:
+    if node.id != "outputs":
+        raise TemplateError("Only 'outputs' root is allowed")
+    return []
+
+
+def _path_from_attribute(node: ast.Attribute) -> list[str]:
+    return _walk_output_path(node.value) + [node.attr]
+
+
+def _path_from_subscript(node: ast.Subscript) -> list[str]:
+    key = _subscript_key(node.slice)
+    return _walk_output_path(node.value) + [key]
+
+
+def _subscript_key(slice_node: ast.AST) -> str:
+    if isinstance(slice_node, ast.Constant) and isinstance(slice_node.value, str):
+        return slice_node.value
+    if isinstance(slice_node, ast.Str):  # pragma: no cover - Py<3.8 compatibility
+        return slice_node.s
+    raise TemplateError("Subscript must be a string literal")
 
 
 def _apply_filters(

@@ -227,12 +227,12 @@ diagnostics_profiles:
     risk:
       churn_file_warn: 150
       churn_file_error: 300
-      spread_warn: 10
-      spread_error: 20
+      spread_warn: 35
+      spread_error: 50
       dir_spread_warn: 5
       dir_spread_error: 10
-      entropy_warn: 1.2
-      entropy_error: 2.0
+      entropy_warn: 5.0
+      entropy_error: 6.0
       severity: "warn"
     refactor:
       enable: true

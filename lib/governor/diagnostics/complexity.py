@@ -87,6 +87,79 @@ def _function_length(node: ast.AST) -> int | None:
     return end_line - node.lineno + 1
 
 
+def _file_length_diagnostics(
+    path: str,
+    content: str,
+    file_warn: int,
+    file_error: int,
+) -> list[Diagnostic]:
+    file_len = len(content.splitlines())
+    file_sev = severity_for_threshold(file_len, file_warn, file_error)
+    if not file_sev:
+        return []
+    return [
+        Diagnostic(
+            code="GOV_FILE_LENGTH",
+            severity=file_sev,
+            category="maintainability",
+            message=f"File length {file_len} exceeds {file_warn}/{file_error}",
+            fix="Consider splitting the file into smaller modules.",
+            location=DiagnosticLocation(path=path, line=1, column=1),
+            evidence=["file_length"],
+        )
+    ]
+
+
+def _function_diagnostics(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    path: str,
+    warn: int,
+    error: int,
+    fn_warn: int,
+    fn_error: int,
+) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    metrics = _complexity_for(node)
+    complexity = 1 + metrics.branch_count + metrics.bool_ops
+    sev = severity_for_threshold(complexity, warn, error)
+    if sev:
+        diagnostics.append(
+            Diagnostic(
+                code="GOV_COMPLEXITY",
+                severity=sev,
+                category="maintainability",
+                message=f"Complexity {complexity} exceeds {warn}/{error} in {node.name}",
+                fix="Reduce branching or split the function.",
+                location=DiagnosticLocation(path=path, line=node.lineno, column=0),
+                evidence=["complexity"],
+            )
+        )
+    length = _function_length(node)
+    if length is None:
+        return diagnostics
+    length_sev = severity_for_threshold(length, fn_warn, fn_error)
+    if length_sev:
+        diagnostics.append(
+            Diagnostic(
+                code="GOV_FUNCTION_LENGTH",
+                severity=length_sev,
+                category="maintainability",
+                message=f"Function length {length} exceeds {fn_warn}/{fn_error}",
+                fix="Split the function into smaller units.",
+                location=DiagnosticLocation(path=path, line=node.lineno, column=0),
+                evidence=["function_length"],
+            )
+        )
+    return diagnostics
+
+
+def _parse_tree(content: str, path: str) -> ast.AST | None:
+    try:
+        return ast.parse(content, filename=path)
+    except SyntaxError:
+        return None
+
+
 def collect_complexity_diagnostics(
     snapshot: dict[str, str], settings: dict[str, Any]
 ) -> list[Diagnostic]:
@@ -104,57 +177,13 @@ def collect_complexity_diagnostics(
         content = snapshot[path]
         if not path.endswith(".py"):
             continue
-        lines = content.splitlines()
-        file_len = len(lines)
-        file_sev = severity_for_threshold(file_len, file_warn, file_error)
-        if file_sev:
-            diagnostics.append(
-                Diagnostic(
-                    code="GOV_FILE_LENGTH",
-                    severity=file_sev,
-                    category="maintainability",
-                    message=f"File length {file_len} exceeds {file_warn}/{file_error}",
-                    fix="Consider splitting the file into smaller modules.",
-                    location=DiagnosticLocation(path=path, line=1, column=1),
-                    evidence=["file_length"],
-                )
-            )
-        try:
-            tree = ast.parse(content, filename=path)
-        except SyntaxError:
+        diagnostics.extend(_file_length_diagnostics(path, content, file_warn, file_error))
+        tree = _parse_tree(content, path)
+        if tree is None:
             continue
         for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            metrics = _complexity_for(node)
-            complexity = 1 + metrics.branch_count + metrics.bool_ops
-            sev = severity_for_threshold(complexity, warn, error)
-            if sev:
-                diagnostics.append(
-                    Diagnostic(
-                        code="GOV_COMPLEXITY",
-                        severity=sev,
-                        category="maintainability",
-                        message=(f"Complexity {complexity} exceeds {warn}/{error} in {node.name}"),
-                        fix="Reduce branching or split the function.",
-                        location=DiagnosticLocation(path=path, line=node.lineno, column=0),
-                        evidence=["complexity"],
-                    )
-                )
-            length = _function_length(node)
-            if length is None:
-                continue
-            length_sev = severity_for_threshold(length, fn_warn, fn_error)
-            if length_sev:
-                diagnostics.append(
-                    Diagnostic(
-                        code="GOV_FUNCTION_LENGTH",
-                        severity=length_sev,
-                        category="maintainability",
-                        message=f"Function length {length} exceeds {fn_warn}/{fn_error}",
-                        fix="Split the function into smaller units.",
-                        location=DiagnosticLocation(path=path, line=node.lineno, column=0),
-                        evidence=["function_length"],
-                    )
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                diagnostics.extend(
+                    _function_diagnostics(node, path, warn, error, fn_warn, fn_error)
                 )
     return diagnostics

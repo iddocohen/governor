@@ -106,7 +106,7 @@ def collect_duplicate_functions(
     context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
 ) -> list[Diagnostic]:
     """Collect duplicate function diagnostics."""
-    from governor.diagnostics.duplication import collect_duplicate_function_diagnostics
+    from governor.diagnostics.duplication_functions import collect_duplicate_function_diagnostics
 
     profile = diagnostic_profile(context)
     return collect_duplicate_function_diagnostics(
@@ -121,7 +121,7 @@ def collect_duplicate_folders(
     context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
 ) -> list[Diagnostic]:
     """Collect duplicate folder diagnostics."""
-    from governor.diagnostics.duplication import collect_duplicate_folder_diagnostics
+    from governor.diagnostics.duplication_folders import collect_duplicate_folder_diagnostics
 
     profile = diagnostic_profile(context)
     return collect_duplicate_folder_diagnostics(

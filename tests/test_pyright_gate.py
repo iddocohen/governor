@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from governor.config import load_config
-from governor.gates import _pyright_command, _pyright_config, run_pyright
+from governor.gate_pyright import pyright_command, pyright_config, run_pyright
 from governor.intent import resolve_intent
 
 CONFIG_TEXT = """
@@ -61,7 +64,7 @@ intents:
 
 def test_pyright_config_builds() -> None:
     """Build a pyright config payload from settings."""
-    payload = _pyright_config(
+    payload = pyright_config(
         {"mode": "basic", "include": ["lib"], "exclude": ["tests"], "venv": ".venv"}
     )
     assert payload["typeCheckingMode"] == "basic"
@@ -72,21 +75,21 @@ def test_pyright_config_builds() -> None:
 
 def test_pyright_command_fallback() -> None:
     """Ensure the pyright command resolves to an executable."""
-    cmd = _pyright_command()
+    cmd = pyright_command()
     assert cmd
 
 
-def test_run_pyright_writes_config(tmp_path: Path, monkeypatch) -> None:
+def test_run_pyright_writes_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run pyright gate with a mocked subprocess."""
     (tmp_path / "governor.intent.yaml").write_text(CONFIG_TEXT, encoding="utf-8")
     config = load_config(str(tmp_path / "governor.intent.yaml"))
     intent = resolve_intent(config, "test")
 
-    def fake_run(*args, **kwargs):  # type: ignore[override]
+    def fake_run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args[0], 0, "ok", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    monkeypatch.setattr("governor.gates.shutil.which", lambda _name: "/usr/bin/pyright")
+    monkeypatch.setattr("governor.gate_pyright.shutil.which", lambda _name: "/usr/bin/pyright")
 
     ok, output = run_pyright(repo_root=str(tmp_path), intent=intent, config=config)
     assert ok is True
