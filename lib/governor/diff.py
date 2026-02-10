@@ -93,31 +93,48 @@ def _parse_changed_lines(output: str) -> tuple[dict[str, set[int]], dict[str, se
     old_line = 0
     new_line = 0
     for line in output.splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line[6:].strip()
+        file_path = _parse_file_header(line)
+        if file_path is not None:
+            current_file = file_path
             added_lines.setdefault(current_file, set())
             removed_lines.setdefault(current_file, set())
             continue
         if line.startswith("@@"):
             parsed = _parse_hunk_header(line)
-            if not parsed:
-                continue
-            old_line, _old_count, new_line, _new_count = parsed
+            if parsed:
+                old_line, _old_count, new_line, _new_count = parsed
             continue
         if current_file is None:
             continue
-        if line.startswith("+") and not line.startswith("+++ "):
-            added_lines[current_file].add(new_line)
-            new_line += 1
-            continue
-        if line.startswith("-") and not line.startswith("--- "):
-            removed_lines[current_file].add(old_line)
-            old_line += 1
-            continue
-        if line.startswith(" ") or line == "":
-            old_line += 1
-            new_line += 1
+        old_line, new_line = _apply_line_delta(
+            line, current_file, old_line, new_line, added_lines, removed_lines
+        )
     return added_lines, removed_lines
+
+
+def _parse_file_header(line: str) -> str | None:
+    if line.startswith("+++ b/"):
+        return line[6:].strip()
+    return None
+
+
+def _apply_line_delta(
+    line: str,
+    current_file: str,
+    old_line: int,
+    new_line: int,
+    added_lines: dict[str, set[int]],
+    removed_lines: dict[str, set[int]],
+) -> tuple[int, int]:
+    if line.startswith("+") and not line.startswith("+++ "):
+        added_lines[current_file].add(new_line)
+        return old_line, new_line + 1
+    if line.startswith("-") and not line.startswith("--- "):
+        removed_lines[current_file].add(old_line)
+        return old_line + 1, new_line
+    if line.startswith(" ") or line == "":
+        return old_line + 1, new_line + 1
+    return old_line, new_line
 
 
 def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffSummary:

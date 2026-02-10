@@ -1,12 +1,14 @@
+"""Diagnostics engine regression-only tests."""
+
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 from governor.config import load_config
 from governor.diagnostics.engine import DiagnosticsContext, collect_diagnostics
 from governor.diff import compute_diff
 from governor.intent import resolve_intent
+from tests.helpers import run_git
 
 CONFIG_TEXT = """
 version: 1
@@ -108,34 +110,24 @@ intents:
 """
 
 
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return proc.stdout.strip()
-
-
 def test_diagnostics_new_only(tmp_path: Path) -> None:
-    _git(tmp_path, "init")
-    _git(tmp_path, "config", "user.email", "test@example.com")
-    _git(tmp_path, "config", "user.name", "Test User")
+    """Ensure only new diagnostics are reported."""
+    run_git(tmp_path, "init")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
 
     (tmp_path / "governor.intent.yaml").write_text(CONFIG_TEXT, encoding="utf-8")
 
     file_path = tmp_path / "mod.py"
     file_path.write_text("import os\n\nvalue = 1\n", encoding="utf-8")
-    _git(tmp_path, "add", "mod.py", "governor.intent.yaml")
-    _git(tmp_path, "commit", "-m", "base")
-    base = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "mod.py", "governor.intent.yaml")
+    run_git(tmp_path, "commit", "-m", "base")
+    base = run_git(tmp_path, "rev-parse", "HEAD")
 
     file_path.write_text("import os\nimport sys\n\nvalue = 2\n", encoding="utf-8")
-    _git(tmp_path, "add", "mod.py")
-    _git(tmp_path, "commit", "-m", "head")
-    head = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "mod.py")
+    run_git(tmp_path, "commit", "-m", "head")
+    head = run_git(tmp_path, "rev-parse", "HEAD")
 
     config = load_config(str(tmp_path / "governor.intent.yaml"))
     intent = resolve_intent(config, "test")

@@ -1,3 +1,5 @@
+"""Shared diagnostic data models and helpers."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -68,3 +70,40 @@ class RiskSignals:
     entropy: float
     churn_by_file: dict[str, int]
     dirs_touched: int | None = None
+
+
+_SEVERITY_ORDER = {"info": 0, "warn": 1, "error": 2}
+
+
+def severity_from_setting(value: Any) -> str | None:
+    """Normalize a severity setting to a string or None."""
+    if value is None:
+        return None
+    severity = str(value)
+    if severity == "off":
+        return None
+    return severity
+
+
+def severity_for_threshold(value: int | float, warn: int | float, error: int | float) -> str | None:
+    """Return severity based on warn/error thresholds."""
+    if value >= error:
+        return "error"
+    if value >= warn:
+        return "warn"
+    return None
+
+
+def cap_severity(severity: str | None, maximum: str | None) -> str | None:
+    """Cap severity to a maximum value when configured."""
+    if severity is None:
+        return None
+    if maximum is None:
+        return severity
+    if maximum == "off":
+        return None
+    if maximum not in _SEVERITY_ORDER or severity not in _SEVERITY_ORDER:
+        return severity
+    if _SEVERITY_ORDER[severity] > _SEVERITY_ORDER[maximum]:
+        return maximum
+    return severity

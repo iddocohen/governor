@@ -1,9 +1,11 @@
+"""Diagnostics for public API hygiene."""
+
 from __future__ import annotations
 
 import ast
 from typing import Any
 
-from governor.diagnostics.model import Diagnostic, DiagnosticLocation
+from governor.diagnostics.model import Diagnostic, DiagnosticLocation, severity_from_setting
 from governor.diff import DiffSummary
 
 
@@ -12,16 +14,15 @@ def _is_public(name: str) -> bool:
 
 
 def _missing_type_hints(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
-    missing: list[str] = []
     args = node.args
-    for arg in args.posonlyargs + args.args + args.kwonlyargs:
-        if arg.arg in {"self", "cls"}:
-            continue
-        if arg.annotation is None:
-            missing.append(arg.arg)
-    for arg in [args.vararg, args.kwarg]:
-        if arg is not None and arg.annotation is None:
-            missing.append(arg.arg)
+    missing = [
+        arg.arg
+        for arg in args.posonlyargs + args.args + args.kwonlyargs
+        if arg.arg not in {"self", "cls"} and arg.annotation is None
+    ]
+    missing.extend(
+        arg.arg for arg in (args.vararg, args.kwarg) if arg is not None and arg.annotation is None
+    )
     if node.returns is None:
         missing.append("return")
     return missing
@@ -36,22 +37,100 @@ def _has_tests(diff: DiffSummary) -> bool:
     return False
 
 
-def _severity(value: Any) -> str | None:
-    if value is None:
-        return None
-    severity = str(value)
-    if severity == "off":
-        return None
-    return severity
+def _class_docstring_diagnostics(
+    node: ast.ClassDef, path: str, severity: str | None
+) -> list[Diagnostic]:
+    if not severity or ast.get_docstring(node, clean=False):
+        return []
+    return [
+        Diagnostic(
+            code="GOV_PUBLIC_DOCSTRING",
+            severity=severity,
+            category="docs",
+            message=f"Public class '{node.name}' missing docstring",
+            fix="Add a docstring to the public class.",
+            location=DiagnosticLocation(path=path, line=node.lineno, column=0),
+            evidence=["public_api"],
+        )
+    ]
+
+
+def _function_docstring_diagnostics(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, path: str, severity: str | None
+) -> list[Diagnostic]:
+    if not severity or ast.get_docstring(node, clean=False):
+        return []
+    return [
+        Diagnostic(
+            code="GOV_PUBLIC_DOCSTRING",
+            severity=severity,
+            category="docs",
+            message=f"Public function '{node.name}' missing docstring",
+            fix="Add a docstring to the public function.",
+            location=DiagnosticLocation(path=path, line=node.lineno, column=0),
+            evidence=["public_api"],
+        )
+    ]
+
+
+def _function_type_hint_diagnostics(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, path: str, severity: str | None
+) -> list[Diagnostic]:
+    if not severity:
+        return []
+    missing = _missing_type_hints(node)
+    if not missing:
+        return []
+    return [
+        Diagnostic(
+            code="GOV_PUBLIC_TYPE_HINT",
+            severity=severity,
+            category="maintainability",
+            message=(
+                "Public function '{name}' missing type hints: {missing}".format(
+                    name=node.name,
+                    missing=", ".join(missing),
+                )
+            ),
+            fix="Add type hints for public APIs.",
+            location=DiagnosticLocation(path=path, line=node.lineno, column=0),
+            evidence=["public_api"],
+        )
+    ]
+
+
+def _diagnose_public_nodes(
+    tree: ast.AST,
+    path: str,
+    changed_lines: set[int],
+    doc_sev: str | None,
+    type_sev: str | None,
+) -> tuple[list[Diagnostic], bool]:
+    diagnostics: list[Diagnostic] = []
+    public_symbols_found = False
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and _is_public(node.name):
+            if node.lineno not in changed_lines:
+                continue
+            public_symbols_found = True
+            diagnostics.extend(_class_docstring_diagnostics(node, path, doc_sev))
+            continue
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_public(node.name):
+            if node.lineno not in changed_lines:
+                continue
+            public_symbols_found = True
+            diagnostics.extend(_function_docstring_diagnostics(node, path, doc_sev))
+            diagnostics.extend(_function_type_hint_diagnostics(node, path, type_sev))
+    return diagnostics, public_symbols_found
 
 
 def collect_public_api_diagnostics(
     snapshot: dict[str, str], diff: DiffSummary, settings: dict[str, Any]
 ) -> list[Diagnostic]:
     """Collect diagnostics for public API hygiene."""
-    doc_sev = _severity(settings.get("docstring", "warn"))
-    type_sev = _severity(settings.get("type_hints", "warn"))
-    test_sev = _severity(settings.get("require_tests", "warn"))
+    doc_sev = severity_from_setting(settings.get("docstring", "warn"))
+    type_sev = severity_from_setting(settings.get("type_hints", "warn"))
+    test_sev = severity_from_setting(settings.get("require_tests", "warn"))
 
     diagnostics: list[Diagnostic] = []
     public_symbols_found = False
@@ -63,58 +142,10 @@ def collect_public_api_diagnostics(
         except SyntaxError:
             continue
         changed_lines = diff.added_lines.get(path, set())
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef) and _is_public(node.name):
-                if node.lineno not in changed_lines:
-                    continue
-                public_symbols_found = True
-                if doc_sev and not ast.get_docstring(node, clean=False):
-                    diagnostics.append(
-                        Diagnostic(
-                            code="GOV_PUBLIC_DOCSTRING",
-                            severity=doc_sev,
-                            category="docs",
-                            message=f"Public class '{node.name}' missing docstring",
-                            fix="Add a docstring to the public class.",
-                            location=DiagnosticLocation(path=path, line=node.lineno, column=0),
-                            evidence=["public_api"],
-                        )
-                    )
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_public(node.name):
-                if node.lineno not in changed_lines:
-                    continue
-                public_symbols_found = True
-                if doc_sev and not ast.get_docstring(node, clean=False):
-                    diagnostics.append(
-                        Diagnostic(
-                            code="GOV_PUBLIC_DOCSTRING",
-                            severity=doc_sev,
-                            category="docs",
-                            message=f"Public function '{node.name}' missing docstring",
-                            fix="Add a docstring to the public function.",
-                            location=DiagnosticLocation(path=path, line=node.lineno, column=0),
-                            evidence=["public_api"],
-                        )
-                    )
-                if type_sev:
-                    missing = _missing_type_hints(node)
-                    if missing:
-                        diagnostics.append(
-                            Diagnostic(
-                                code="GOV_PUBLIC_TYPE_HINT",
-                                severity=type_sev,
-                                category="maintainability",
-                                message=(
-                                    "Public function '{name}' missing type hints: {missing}".format(
-                                        name=node.name,
-                                        missing=", ".join(missing),
-                                    )
-                                ),
-                                fix="Add type hints for public APIs.",
-                                location=DiagnosticLocation(path=path, line=node.lineno, column=0),
-                                evidence=["public_api"],
-                            )
-                        )
+        file_diags, found = _diagnose_public_nodes(tree, path, changed_lines, doc_sev, type_sev)
+        if found:
+            public_symbols_found = True
+        diagnostics.extend(file_diags)
     if test_sev and public_symbols_found and not _has_tests(diff):
         diagnostics.append(
             Diagnostic(

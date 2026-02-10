@@ -1,9 +1,12 @@
+"""Tests for coverage gate helpers."""
+
 from __future__ import annotations
 
 from governor.gates import _coverage_command, _parse_coverage
 
 
 def test_parse_coverage_percent() -> None:
+    """Parse integer coverage percent."""
     output = """
     Name    Stmts   Miss  Cover
     ---------------------------
@@ -13,11 +16,13 @@ def test_parse_coverage_percent() -> None:
 
 
 def test_parse_coverage_percent_with_decimal() -> None:
+    """Parse coverage percent with decimals."""
     output = "TOTAL 100  20  79.5%"
     assert _parse_coverage(output) == 79.5
 
 
 def test_coverage_command_includes_targets() -> None:
+    """Ensure coverage command includes include/omit targets."""
     cmd = _coverage_command({"include": ["lib", "tests"], "omit": ["*/migrations/*"]})
     assert "--cov" in cmd
     assert "lib" in cmd

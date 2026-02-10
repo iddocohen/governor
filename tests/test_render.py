@@ -1,3 +1,5 @@
+"""Template rendering tests."""
+
 from __future__ import annotations
 
 import pytest
@@ -6,6 +8,7 @@ from governor.render import TemplateError, render_template, validate_template_po
 
 
 def test_render_template_success() -> None:
+    """Render a template with safe filters."""
     context = {"outputs": {"TASK": {"value": "Hello"}}}
     rendered, event = render_template("Value: {{ outputs.TASK.value|lower }}", context)
     assert rendered == "Value: hello"
@@ -13,6 +16,7 @@ def test_render_template_success() -> None:
 
 
 def test_render_template_default_filter() -> None:
+    """Render with default filter when missing data."""
     context = {"outputs": {"TASK": {}}}
     rendered, _event = render_template(
         "Value: {{ outputs.TASK.missing|default('fallback') }}", context
@@ -21,11 +25,13 @@ def test_render_template_default_filter() -> None:
 
 
 def test_render_template_forbidden_tag() -> None:
+    """Reject forbidden template tags."""
     with pytest.raises(TemplateError):
         render_template("{% for x in y %}", {"outputs": {}})
 
 
 def test_template_policy_validation() -> None:
+    """Validate default template safety policy."""
     ok, message = validate_template_policy(
         {
             "forbid_tokens": ["{%", "%}", "{#", "#}"],

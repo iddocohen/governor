@@ -1,12 +1,14 @@
+"""Diagnostics tests for duplication detection."""
+
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 from governor.config import load_config
 from governor.diagnostics.engine import DiagnosticsContext, collect_diagnostics
 from governor.diff import compute_diff
 from governor.intent import resolve_intent
+from tests.helpers import run_git
 
 CONFIG_TEXT = """
 version: 1
@@ -108,17 +110,6 @@ intents:
 """
 
 
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return proc.stdout.strip()
-
-
 def _collect(tmp_path: Path, base: str, head: str):
     config = load_config(str(tmp_path / "governor.intent.yaml"))
     intent = resolve_intent(config, "test")
@@ -137,63 +128,66 @@ def _collect(tmp_path: Path, base: str, head: str):
 
 
 def _init_repo(tmp_path: Path) -> None:
-    _git(tmp_path, "init")
-    _git(tmp_path, "config", "user.email", "test@example.com")
-    _git(tmp_path, "config", "user.name", "Test User")
+    run_git(tmp_path, "init")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
     (tmp_path / "governor.intent.yaml").write_text(CONFIG_TEXT, encoding="utf-8")
 
 
 def test_duplicate_file_detected(tmp_path: Path) -> None:
+    """Detect duplicate file contents."""
     _init_repo(tmp_path)
     (tmp_path / "a.txt").write_text("same content\n", encoding="utf-8")
-    _git(tmp_path, "add", "a.txt", "governor.intent.yaml")
-    _git(tmp_path, "commit", "-m", "base")
-    base = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "a.txt", "governor.intent.yaml")
+    run_git(tmp_path, "commit", "-m", "base")
+    base = run_git(tmp_path, "rev-parse", "HEAD")
 
     (tmp_path / "b.txt").write_text("same content\n", encoding="utf-8")
-    _git(tmp_path, "add", "b.txt")
-    _git(tmp_path, "commit", "-m", "head")
-    head = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "b.txt")
+    run_git(tmp_path, "commit", "-m", "head")
+    head = run_git(tmp_path, "rev-parse", "HEAD")
 
     codes = _collect(tmp_path, base, head)
     assert "GOV_DUPLICATE_FILE" in codes
 
 
 def test_duplicate_function_detected(tmp_path: Path) -> None:
+    """Detect duplicate function bodies."""
     _init_repo(tmp_path)
     (tmp_path / "mod.py").write_text(
         "def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n",
         encoding="utf-8",
     )
-    _git(tmp_path, "add", "mod.py", "governor.intent.yaml")
-    _git(tmp_path, "commit", "-m", "base")
-    base = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "mod.py", "governor.intent.yaml")
+    run_git(tmp_path, "commit", "-m", "base")
+    base = run_git(tmp_path, "rev-parse", "HEAD")
 
     (tmp_path / "mod.py").write_text(
         "def alpha():\n    return 1\n\n\ndef beta():\n    return 1\n",
         encoding="utf-8",
     )
-    _git(tmp_path, "add", "mod.py")
-    _git(tmp_path, "commit", "-m", "head")
-    head = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "mod.py")
+    run_git(tmp_path, "commit", "-m", "head")
+    head = run_git(tmp_path, "rev-parse", "HEAD")
 
     codes = _collect(tmp_path, base, head)
     assert "GOV_DUPLICATE_FUNCTION" in codes
 
 
 def test_duplicate_folder_detected(tmp_path: Path) -> None:
+    """Detect duplicate folder contents."""
     _init_repo(tmp_path)
     (tmp_path / "dir_a").mkdir()
     (tmp_path / "dir_a" / "sample.txt").write_text("payload\n", encoding="utf-8")
-    _git(tmp_path, "add", "dir_a", "governor.intent.yaml")
-    _git(tmp_path, "commit", "-m", "base")
-    base = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "dir_a", "governor.intent.yaml")
+    run_git(tmp_path, "commit", "-m", "base")
+    base = run_git(tmp_path, "rev-parse", "HEAD")
 
     (tmp_path / "dir_b").mkdir()
     (tmp_path / "dir_b" / "sample.txt").write_text("payload\n", encoding="utf-8")
-    _git(tmp_path, "add", "dir_b")
-    _git(tmp_path, "commit", "-m", "head")
-    head = _git(tmp_path, "rev-parse", "HEAD")
+    run_git(tmp_path, "add", "dir_b")
+    run_git(tmp_path, "commit", "-m", "head")
+    head = run_git(tmp_path, "rev-parse", "HEAD")
 
     codes = _collect(tmp_path, base, head)
     assert "GOV_DUPLICATE_FOLDER" in codes

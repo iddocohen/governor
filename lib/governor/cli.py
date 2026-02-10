@@ -1,3 +1,5 @@
+"""CLI entrypoint for Governor runs."""
+
 from __future__ import annotations
 
 import argparse
@@ -56,7 +58,7 @@ def _event_payload_shas(event_path: str | None) -> tuple[str | None, str | None]
     try:
         with open(event_path, encoding="utf-8") as f:
             payload = json.load(f)
-    except Exception:
+    except (OSError, json.JSONDecodeError):
         return None, None
     pr = payload.get("pull_request") or {}
     base_sha = pr.get("base", {}).get("sha")

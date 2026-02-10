@@ -1,3 +1,5 @@
+"""Diagnostics for refactor-like change detection."""
+
 from __future__ import annotations
 
 import fnmatch

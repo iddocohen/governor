@@ -82,7 +82,7 @@ def _ensure_list(value: Any, label: str) -> list[Any]:
 
 def _ensure_only_keys(mapping: dict[str, Any], allowed: set[str], label: str) -> None:
     """Ensure mapping contains only allowed keys."""
-    extra = [key for key in mapping.keys() if key not in allowed]
+    extra = [key for key in mapping if key not in allowed]
     if extra:
         raise ConfigError(f"{label} contains unsupported keys: {', '.join(extra)}")
 

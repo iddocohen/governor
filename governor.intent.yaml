@@ -28,6 +28,9 @@ gates:
   tests:
     kind: "shell"
     cmd: "pytest -q"
+  pyright:
+    kind: "python"
+    cmd: "governor.gates:run_pyright"
   coverage:
     kind: "python"
     cmd: "governor.gates:run_coverage"
@@ -100,6 +103,9 @@ diagnostics_profiles:
       mode: "min"
       threshold: 35
       include: ["lib", "tests"]
+    pyright:
+      mode: "basic"
+      include: ["lib"]
 
   default:
     new_only: true
@@ -168,6 +174,9 @@ diagnostics_profiles:
       mode: "min"
       threshold: 35
       include: ["lib", "tests"]
+    pyright:
+      mode: "standard"
+      include: ["lib"]
 
   strict:
     new_only: true
@@ -236,6 +245,9 @@ diagnostics_profiles:
       mode: "no_decrease"
       allow_drop: 0.0
       include: ["lib", "tests"]
+    pyright:
+      mode: "strict"
+      include: ["lib"]
 
 intents:
   self_dogfood:
@@ -256,6 +268,7 @@ intents:
       - "budgets"
       - "format"
       - "lint"
+      - "pyright"
       - "tests"
       - "coverage"
     diagnostics_profile: "default"

@@ -1,20 +1,13 @@
+"""Diagnostics for suppression hygiene."""
+
 from __future__ import annotations
 
 import io
 import tokenize
 from typing import Any
 
-from governor.diagnostics.model import Diagnostic, DiagnosticLocation
+from governor.diagnostics.model import Diagnostic, DiagnosticLocation, severity_from_setting
 from governor.diff import DiffSummary
-
-
-def _severity(value: Any) -> str | None:
-    if value is None:
-        return None
-    severity = str(value)
-    if severity == "off":
-        return None
-    return severity
 
 
 def _justified(line: str, token: str) -> bool:
@@ -289,7 +282,7 @@ def collect_suppression_diagnostics(
     ruff_diagnostics: list[Diagnostic],
 ) -> list[Diagnostic]:
     """Detect new suppression markers and ruff ignore config changes."""
-    severity = _severity(settings.get("severity", "warn"))
+    severity = severity_from_setting(settings.get("severity", "warn"))
     require_justification = bool(settings.get("require_justification", True))
     token = str(settings.get("justification_token", "justification:"))
 

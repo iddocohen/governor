@@ -1,3 +1,5 @@
+"""Duplication diagnostics for diff-scoped changes."""
+
 from __future__ import annotations
 
 import ast
@@ -111,15 +113,15 @@ def _added_blocks(snapshot: dict[str, str], diff: DiffSummary, min_lines: int) -
             continue
         lines = content.splitlines()
         line_numbers = sorted(diff.added_lines.get(path, set()))
-        for block in _extract_blocks(lines, line_numbers, min_lines):
-            added_blocks.append(
-                _Block(
-                    fingerprint=block.fingerprint,
-                    path=path,
-                    start_line=block.start_line,
-                    line_count=block.line_count,
-                )
+        added_blocks.extend(
+            _Block(
+                fingerprint=block.fingerprint,
+                path=path,
+                start_line=block.start_line,
+                line_count=block.line_count,
             )
+            for block in _extract_blocks(lines, line_numbers, min_lines)
+        )
     return added_blocks
 
 
@@ -228,15 +230,15 @@ def _function_fingerprints(
             self.stack: list[str] = []
             self.found: list[_FunctionInfo] = []
 
-        def visit_ClassDef(self, node: ast.ClassDef) -> None:  # noqa: N802
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
             self.stack.append(node.name)
             self.generic_visit(node)
             self.stack.pop()
 
-        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
             self._handle(node)
 
-        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:  # noqa: N802
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
             self._handle(node)
 
         def _handle(self, node: ast.AST) -> None:

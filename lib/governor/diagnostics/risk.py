@@ -1,19 +1,20 @@
+"""Risk diagnostics derived from churn and spread."""
+
 from __future__ import annotations
 
 import fnmatch
 import math
 from typing import Any
 
-from governor.diagnostics.model import Diagnostic, DiagnosticLocation, RiskSignals
+from governor.diagnostics.model import (
+    Diagnostic,
+    DiagnosticLocation,
+    RiskSignals,
+    cap_severity,
+    severity_for_threshold,
+    severity_from_setting,
+)
 from governor.diff import DiffSummary
-
-
-def _severity_for(value: int | float, warn: int | float, error: int | float) -> str | None:
-    if value >= error:
-        return "error"
-    if value >= warn:
-        return "warn"
-    return None
 
 
 def _entropy(changes: list[int]) -> float:
@@ -58,13 +59,14 @@ def _churn_diagnostics(
     warn: int,
     error: int,
     min_share: float,
+    severity_cap: str | None,
 ) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
     total = sum(churn_by_file.values())
     for path, churn in churn_by_file.items():
         if total and (churn / total) < min_share:
             continue
-        file_sev = _severity_for(churn, warn, error)
+        file_sev = cap_severity(severity_for_threshold(churn, warn, error), severity_cap)
         if file_sev:
             diagnostics.append(
                 Diagnostic(
@@ -80,8 +82,10 @@ def _churn_diagnostics(
     return diagnostics
 
 
-def _spread_diagnostics(files_changed: int, warn: int, error: int) -> list[Diagnostic]:
-    spread_sev = _severity_for(files_changed, warn, error)
+def _spread_diagnostics(
+    files_changed: int, warn: int, error: int, severity_cap: str | None
+) -> list[Diagnostic]:
+    spread_sev = cap_severity(severity_for_threshold(files_changed, warn, error), severity_cap)
     if not spread_sev:
         return []
     return [
@@ -97,8 +101,10 @@ def _spread_diagnostics(files_changed: int, warn: int, error: int) -> list[Diagn
     ]
 
 
-def _dir_spread_diagnostics(dirs_touched: int, warn: int, error: int) -> list[Diagnostic]:
-    dir_sev = _severity_for(dirs_touched, warn, error)
+def _dir_spread_diagnostics(
+    dirs_touched: int, warn: int, error: int, severity_cap: str | None
+) -> list[Diagnostic]:
+    dir_sev = cap_severity(severity_for_threshold(dirs_touched, warn, error), severity_cap)
     if not dir_sev:
         return []
     return [
@@ -114,8 +120,10 @@ def _dir_spread_diagnostics(dirs_touched: int, warn: int, error: int) -> list[Di
     ]
 
 
-def _entropy_diagnostics(entropy: float, warn: float, error: float) -> list[Diagnostic]:
-    entropy_sev = _severity_for(entropy, warn, error)
+def _entropy_diagnostics(
+    entropy: float, warn: float, error: float, severity_cap: str | None
+) -> list[Diagnostic]:
+    entropy_sev = cap_severity(severity_for_threshold(entropy, warn, error), severity_cap)
     if not entropy_sev:
         return []
     return [
@@ -146,26 +154,31 @@ def collect_risk_diagnostics(
     churn_min_share = float(settings.get("churn_min_share", 0.5))
     dir_spread_warn = int(settings.get("dir_spread_warn", 6))
     dir_spread_error = int(settings.get("dir_spread_error", 12))
+    severity_cap = severity_from_setting(settings.get("severity", "warn"))
     paths = _risk_paths(diff, settings)
     churn_by_file = _churn_by_file(diff, paths)
     files_changed = len(paths)
     dirs_touched = _directories_touched(paths)
     entropy_values = [churn for churn in churn_by_file.values() if churn >= entropy_min_churn]
     entropy = _entropy(entropy_values) if len(entropy_values) >= entropy_min_files else 0.0
-
     diagnostics: list[Diagnostic] = []
-    diagnostics.extend(
-        _churn_diagnostics(
-            churn_by_file,
-            churn_file_warn,
-            churn_file_error,
-            churn_min_share,
+    if severity_cap is not None:
+        diagnostics.extend(
+            _churn_diagnostics(
+                churn_by_file,
+                churn_file_warn,
+                churn_file_error,
+                churn_min_share,
+                severity_cap,
+            )
         )
-    )
-    diagnostics.extend(_spread_diagnostics(files_changed, spread_warn, spread_error))
-    diagnostics.extend(_dir_spread_diagnostics(dirs_touched, dir_spread_warn, dir_spread_error))
-    diagnostics.extend(_entropy_diagnostics(entropy, entropy_warn, entropy_error))
-
+        diagnostics.extend(
+            _spread_diagnostics(files_changed, spread_warn, spread_error, severity_cap)
+        )
+        diagnostics.extend(
+            _dir_spread_diagnostics(dirs_touched, dir_spread_warn, dir_spread_error, severity_cap)
+        )
+        diagnostics.extend(_entropy_diagnostics(entropy, entropy_warn, entropy_error, severity_cap))
     signals = RiskSignals(
         total_changed_lines=sum(churn_by_file.values()),
         files_changed=files_changed,

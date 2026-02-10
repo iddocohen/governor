@@ -1,3 +1,5 @@
+"""Diagnostics for import-layer architecture contracts."""
+
 from __future__ import annotations
 
 import ast
@@ -7,7 +9,7 @@ from typing import Any
 
 import yaml
 
-from governor.diagnostics.model import Diagnostic, DiagnosticLocation
+from governor.diagnostics.model import Diagnostic, DiagnosticLocation, severity_from_setting
 
 
 def _load_contracts(repo_root: str, contract_file: str) -> list[dict[str, Any]]:
@@ -29,15 +31,70 @@ def _matches(path: str, patterns: list[str]) -> bool:
 
 
 def _imports_from_tree(tree: ast.AST) -> list[str]:
-    imports: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imports.append(alias.name)
-        elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                imports.append(node.module)
+    imports = [
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    ]
+    imports.extend(
+        node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module
+    )
     return imports
+
+
+def _normalized_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for rule in rules:
+        sources = [str(p) for p in rule.get("sources") or []]
+        forbids = [str(p) for p in rule.get("forbid_imports") or []]
+        if not sources or not forbids:
+            continue
+        normalized.append(
+            {
+                "id": str(rule.get("id", "")),
+                "sources": sources,
+                "forbid_imports": forbids,
+            }
+        )
+    return normalized
+
+
+def _violations(imports: list[str], forbids: list[str]) -> list[str]:
+    return [
+        imp
+        for imp in imports
+        if any(imp == forbidden or imp.startswith(f"{forbidden}.") for forbidden in forbids)
+    ]
+
+
+def _rule_diagnostics(
+    path: str,
+    imports: list[str],
+    rule: dict[str, Any],
+    severity: str,
+    contract_file: str,
+) -> list[Diagnostic]:
+    if not _matches(path, rule["sources"]):
+        return []
+    violations = _violations(imports, rule["forbid_imports"])
+    return [
+        Diagnostic(
+            code="GOV_ARCH_IMPORT",
+            severity=severity,
+            category="architecture",
+            message=(
+                "Import '{imp}' violates architecture rule {rule_id}".format(
+                    imp=imp,
+                    rule_id=rule["id"],
+                )
+            ),
+            fix="Remove or refactor the dependency to respect layer contracts.",
+            location=DiagnosticLocation(path=path, line=1, column=1),
+            evidence=[contract_file],
+        )
+        for imp in violations
+    ]
 
 
 def collect_architecture_diagnostics(
@@ -47,10 +104,10 @@ def collect_architecture_diagnostics(
 ) -> list[Diagnostic]:
     """Collect architecture import contract diagnostics."""
     contract_file = str(contract_config.get("contract_file", ""))
-    severity = str(contract_config.get("severity", "warn"))
-    rules = _load_contracts(repo_root, contract_file)
+    severity = severity_from_setting(contract_config.get("severity", "warn"))
+    rules = _normalized_rules(_load_contracts(repo_root, contract_file))
     diagnostics: list[Diagnostic] = []
-    if not rules:
+    if not rules or severity is None:
         return diagnostics
 
     for path in sorted(snapshot):
@@ -61,31 +118,5 @@ def collect_architecture_diagnostics(
             continue
         imports = _imports_from_tree(tree)
         for rule in rules:
-            sources = [str(p) for p in rule.get("sources") or []]
-            forbid_imports = [str(p) for p in rule.get("forbid_imports") or []]
-            if not sources or not forbid_imports:
-                continue
-            if not _matches(path, sources):
-                continue
-            for imp in imports:
-                if any(
-                    imp == forbidden or imp.startswith(f"{forbidden}.")
-                    for forbidden in forbid_imports
-                ):
-                    diagnostics.append(
-                        Diagnostic(
-                            code="GOV_ARCH_IMPORT",
-                            severity=severity,
-                            category="architecture",
-                            message=(
-                                "Import '{imp}' violates architecture rule {rule_id}".format(
-                                    imp=imp,
-                                    rule_id=rule.get("id", ""),
-                                )
-                            ),
-                            fix="Remove or refactor the dependency to respect layer contracts.",
-                            location=DiagnosticLocation(path=path, line=1, column=1),
-                            evidence=[contract_file],
-                        )
-                    )
+            diagnostics.extend(_rule_diagnostics(path, imports, rule, severity, contract_file))
     return diagnostics

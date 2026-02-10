@@ -1,3 +1,5 @@
+"""Path scope filters for diffs and file lists."""
+
 from __future__ import annotations
 
 import fnmatch

@@ -1,10 +1,12 @@
+"""Complexity and size diagnostics."""
+
 from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
 from typing import Any
 
-from governor.diagnostics.model import Diagnostic, DiagnosticLocation
+from governor.diagnostics.model import Diagnostic, DiagnosticLocation, severity_for_threshold
 
 _BRANCH_NODES = (
     ast.If,
@@ -31,7 +33,7 @@ class _MetricVisitor(ast.NodeVisitor):
         self.metrics = _Metrics()
         self._depth = 0
 
-    def visit(self, node: ast.AST) -> None:  # noqa: A003
+    def visit(self, node: ast.AST) -> None:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node is not self.root:
             return
         super().visit(node)
@@ -43,32 +45,32 @@ class _MetricVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self._depth -= 1
 
-    def visit_BoolOp(self, node: ast.BoolOp) -> None:  # noqa: N802
+    def visit_BoolOp(self, node: ast.BoolOp) -> None:
         self.metrics.bool_ops += max(0, len(node.values) - 1)
         self.generic_visit(node)
 
-    def visit_If(self, node: ast.If) -> None:  # noqa: N802
+    def visit_If(self, node: ast.If) -> None:
         self._visit_branch(node)
 
-    def visit_For(self, node: ast.For) -> None:  # noqa: N802
+    def visit_For(self, node: ast.For) -> None:
         self._visit_branch(node)
 
-    def visit_While(self, node: ast.While) -> None:  # noqa: N802
+    def visit_While(self, node: ast.While) -> None:
         self._visit_branch(node)
 
-    def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
+    def visit_Try(self, node: ast.Try) -> None:
         self._visit_branch(node)
 
-    def visit_With(self, node: ast.With) -> None:  # noqa: N802
+    def visit_With(self, node: ast.With) -> None:
         self._visit_branch(node)
 
-    def visit_Match(self, node: ast.Match) -> None:  # noqa: N802
+    def visit_Match(self, node: ast.Match) -> None:
         self._visit_branch(node)
 
-    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:  # noqa: N802
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
         self._visit_branch(node)
 
-    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:  # noqa: N802
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
         self._visit_branch(node)
 
 
@@ -83,14 +85,6 @@ def _function_length(node: ast.AST) -> int | None:
     if end_line is None:
         return None
     return end_line - node.lineno + 1
-
-
-def _severity_for(value: int, warn: int, error: int) -> str | None:
-    if value >= error:
-        return "error"
-    if value >= warn:
-        return "warn"
-    return None
 
 
 def collect_complexity_diagnostics(
@@ -112,7 +106,7 @@ def collect_complexity_diagnostics(
             continue
         lines = content.splitlines()
         file_len = len(lines)
-        file_sev = _severity_for(file_len, file_warn, file_error)
+        file_sev = severity_for_threshold(file_len, file_warn, file_error)
         if file_sev:
             diagnostics.append(
                 Diagnostic(
@@ -134,7 +128,7 @@ def collect_complexity_diagnostics(
                 continue
             metrics = _complexity_for(node)
             complexity = 1 + metrics.branch_count + metrics.bool_ops
-            sev = _severity_for(complexity, warn, error)
+            sev = severity_for_threshold(complexity, warn, error)
             if sev:
                 diagnostics.append(
                     Diagnostic(
@@ -150,7 +144,7 @@ def collect_complexity_diagnostics(
             length = _function_length(node)
             if length is None:
                 continue
-            length_sev = _severity_for(length, fn_warn, fn_error)
+            length_sev = severity_for_threshold(length, fn_warn, fn_error)
             if length_sev:
                 diagnostics.append(
                     Diagnostic(

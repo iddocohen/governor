@@ -1,6 +1,8 @@
+"""Intent resolution for Governor runs."""
+
 from __future__ import annotations
 
-from .config import Config, ConfigError, IntentConfig
+from .config import Config, ConfigError, DiagnosticsProfile, IntentConfig
 
 
 class IntentError(RuntimeError):
@@ -22,7 +24,7 @@ def resolve_intent(config: Config, intent_id: str) -> IntentConfig:
     return intent
 
 
-def resolve_profile(config: Config, profile_name: str):
+def resolve_profile(config: Config, profile_name: str) -> DiagnosticsProfile:
     """Return the diagnostics profile for a given name."""
     if profile_name not in config.diagnostics_profiles:
         raise ConfigError(f"Diagnostics profile not found: {profile_name}")

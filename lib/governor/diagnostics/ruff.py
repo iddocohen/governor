@@ -1,3 +1,5 @@
+"""Ruff diagnostics collection for Governor."""
+
 from __future__ import annotations
 
 import json
@@ -41,6 +43,29 @@ def _ruff_command(select: list[str], ignore: list[str]) -> list[str]:
     return cmd
 
 
+def _run_ruff_for_content(
+    repo_root: str, path: str, content: str, select: list[str], ignore: list[str]
+) -> list[dict[str, Any]]:
+    cmd = _ruff_command(select, ignore)
+    cmd.extend(["--stdin-filename", path, "-"])
+    proc = subprocess.run(
+        cmd,
+        input=content,
+        text=True,
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+        env={**os.environ},
+    )
+    output = proc.stdout.strip()
+    if not output:
+        return []
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError:
+        return []
+
+
 def collect_ruff_diagnostics(
     snapshot: dict[str, str], repo_root: str, ruff_config: dict[str, Any]
 ) -> list[Diagnostic]:
@@ -55,24 +80,7 @@ def collect_ruff_diagnostics(
         content = snapshot[path]
         if not path.endswith(".py"):
             continue
-        cmd = _ruff_command(select, ignore)
-        cmd.extend(["--stdin-filename", path, "-"])
-        proc = subprocess.run(
-            cmd,
-            input=content,
-            text=True,
-            cwd=repo_root,
-            capture_output=True,
-            check=False,
-            env={**os.environ},
-        )
-        output = proc.stdout.strip()
-        if not output:
-            continue
-        try:
-            items = json.loads(output)
-        except json.JSONDecodeError:
-            continue
+        items = _run_ruff_for_content(repo_root, path, content, select, ignore)
         for item in items:
             code = str(item.get("code"))
             location = item.get("location") or {}

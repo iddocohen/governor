@@ -1,14 +1,21 @@
+"""Gate execution and deterministic checks."""
+
 from __future__ import annotations
 
 import importlib
+import json
+import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Any
 
+from governor.config import Config
+from governor.diff import DiffSummary
 from governor.evidence import GateResult
 from governor.intent import IntentConfig
 
@@ -17,10 +24,24 @@ class GateError(RuntimeError):
     """Raised when gate execution fails unexpectedly."""
 
 
+LOGGER = logging.getLogger(__name__)
+
+
 def _tail(text: str, limit: int = 1000) -> str:
     if len(text) <= limit:
         return text
     return text[-limit:]
+
+
+def _with_repo_venv(env: dict[str, str], repo_root: str) -> dict[str, str]:
+    venv_root = os.path.join(repo_root, ".venv")
+    bin_path = os.path.join(venv_root, "bin")
+    if not os.path.isdir(bin_path):
+        return env
+    updated = dict(env)
+    updated["PATH"] = f"{bin_path}{os.pathsep}{env.get('PATH', '')}"
+    updated.setdefault("VIRTUAL_ENV", venv_root)
+    return updated
 
 
 def _import_callable(spec: str):
@@ -34,9 +55,7 @@ def _import_callable(spec: str):
     return func
 
 
-def run_diff_budgets(*, diff, intent: IntentConfig, **_kwargs: Any) -> tuple[bool, str]:
-    """Enforce diff budget limits from intent configuration."""
-    budgets = intent.diff_budgets
+def _budget_issues(diff: DiffSummary, budgets: dict[str, Any]) -> list[str]:
     max_files = budgets.get("max_files_changed")
     max_lines = budgets.get("max_lines_changed")
     max_added = budgets.get("max_lines_added")
@@ -50,12 +69,27 @@ def run_diff_budgets(*, diff, intent: IntentConfig, **_kwargs: Any) -> tuple[boo
         issues.append(f"lines added {diff.total_added} > {max_added}")
     if max_removed is not None and diff.total_removed > int(max_removed):
         issues.append(f"lines removed {diff.total_removed} > {max_removed}")
-    if intent.allowed_paths or intent.forbidden_paths:
-        from governor.scope import path_allowed
+    return issues
 
-        for path in diff.changed_files:
-            if not path_allowed(path, intent.allowed_paths, intent.forbidden_paths):
-                issues.append(f"path not allowed by intent: {path}")
+
+def _path_issues(diff: DiffSummary, intent: IntentConfig) -> list[str]:
+    if not (intent.allowed_paths or intent.forbidden_paths):
+        return []
+    from governor.scope import path_allowed
+
+    return [
+        f"path not allowed by intent: {path}"
+        for path in diff.changed_files
+        if not path_allowed(path, intent.allowed_paths, intent.forbidden_paths)
+    ]
+
+
+def run_diff_budgets(
+    *, diff: DiffSummary, intent: IntentConfig, **_kwargs: Any
+) -> tuple[bool, str]:
+    """Enforce diff budget limits from intent configuration."""
+    issues = _budget_issues(diff, intent.diff_budgets)
+    issues.extend(_path_issues(diff, intent))
     if issues:
         return False, "Diff budgets exceeded: " + "; ".join(issues)
     return True, ""
@@ -132,11 +166,75 @@ def _coverage_from_worktree(
             )
 
 
+def _pyright_config(
+    settings: dict[str, Any],
+) -> dict[str, Any]:
+    mode = str(settings.get("mode", "basic"))
+    include = [str(p) for p in (settings.get("include") or ["lib"])]
+    exclude = [str(p) for p in (settings.get("exclude") or [])]
+    config: dict[str, Any] = {
+        "typeCheckingMode": mode,
+        "include": include,
+    }
+    if exclude:
+        config["exclude"] = exclude
+    python_version = settings.get("python_version")
+    if python_version:
+        config["pythonVersion"] = str(python_version)
+    venv_path = settings.get("venv_path")
+    venv_name = settings.get("venv")
+    if venv_path:
+        config["venvPath"] = str(venv_path)
+    if venv_name:
+        config["venv"] = str(venv_name)
+    return config
+
+
+def _pyright_command() -> list[str]:
+    pyright = shutil.which("pyright")
+    if pyright:
+        return [pyright]
+    return [sys.executable, "-m", "pyright"]
+
+
+def run_pyright(
+    *,
+    repo_root: str,
+    intent: IntentConfig,
+    config: Config,
+    **_kwargs: Any,
+) -> tuple[bool, str]:
+    """Run pyright with the profile-specific configuration."""
+    profile = config.diagnostics_profiles[intent.diagnostics_profile].data
+    settings = profile.get("pyright", {})
+    mode = str(settings.get("mode", "basic"))
+    if mode == "off":
+        return True, "Pyright skipped (mode=off)."
+
+    config_payload = _pyright_config(settings)
+    config_path = os.path.join(repo_root, ".governor", "pyrightconfig.json")
+    os.makedirs(os.path.dirname(config_path), exist_ok=True)
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(config_payload, f, indent=2, sort_keys=True)
+    cmd = _pyright_command()
+    cmd.extend(["--project", config_path])
+    proc = subprocess.run(
+        cmd,
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        env=_with_repo_venv(dict(os.environ), repo_root),
+        check=False,
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    return proc.returncode == 0, output.strip()
+
+
 def run_coverage(
     *,
     repo_root: str,
     intent: IntentConfig,
-    config,
+    config: Config,
     base_sha: str,
     **_kwargs: Any,
 ) -> tuple[bool, str]:
@@ -181,15 +279,16 @@ def run_gates(
     gates: dict[str, Any],
     repo_root: str,
     env: dict[str, str],
-    diff,
+    diff: DiffSummary,
     intent: IntentConfig,
-    config,
+    config: Config,
     *,
     base_sha: str,
     head_sha: str,
 ) -> list[GateResult]:
     """Run gates in order and return results."""
     results: list[GateResult] = []
+    gate_env = _with_repo_venv(env, repo_root)
     for name in gate_names:
         if name not in gates:
             raise GateError(f"Gate '{name}' not defined")
@@ -205,7 +304,7 @@ def run_gates(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
-                env=env,
+                env=gate_env,
                 check=False,
             )
             stdout = proc.stdout
@@ -226,6 +325,7 @@ def run_gates(
                 stdout = message or ""
                 status = "pass" if ok else "fail"
             except Exception as exc:
+                LOGGER.error("Python gate '%s' failed: %s", name, exc)
                 stderr = str(exc)
                 status = "fail"
         else:
