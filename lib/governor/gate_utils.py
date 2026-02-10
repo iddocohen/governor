@@ -6,6 +6,7 @@ import os
 
 
 def with_repo_venv(env: dict[str, str], repo_root: str) -> dict[str, str]:
+    """Prefer the repo-local virtualenv when present."""
     venv_root = os.path.join(repo_root, ".venv")
     bin_path = os.path.join(venv_root, "bin")
     if not os.path.isdir(bin_path):

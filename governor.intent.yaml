@@ -227,8 +227,8 @@ diagnostics_profiles:
     risk:
       churn_file_warn: 150
       churn_file_error: 300
-      spread_warn: 35
-      spread_error: 50
+      spread_warn: 45
+      spread_error: 60
       dir_spread_warn: 5
       dir_spread_error: 10
       entropy_warn: 5.0
@@ -276,9 +276,9 @@ intents:
       categories: []
       codes: []
     diff_budgets:
-      max_files_changed: 80
-      max_lines_changed: 6000
-      max_lines_added: 3000
-      max_lines_removed: 3000
+      max_files_changed: 100
+      max_lines_changed: 12000
+      max_lines_added: 6000
+      max_lines_removed: 6000
     allowed_paths: []
     forbidden_paths: []

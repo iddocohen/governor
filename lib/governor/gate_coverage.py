@@ -17,6 +17,7 @@ _COVERAGE_RE = re.compile(r"TOTAL\s+\d+\s+\d+\s+([0-9]+(?:\.[0-9]+)?)%")
 
 
 def coverage_command(settings: dict[str, Any]) -> list[str]:
+    """Build the coverage command for pytest."""
     includes = settings.get("include") or ["lib", "tests"]
     omit = settings.get("omit") or []
     cmd = [sys.executable, "-m", "pytest", "-q"]
@@ -29,6 +30,7 @@ def coverage_command(settings: dict[str, Any]) -> list[str]:
 
 
 def parse_coverage(output: str) -> float | None:
+    """Parse the TOTAL coverage percentage from pytest output."""
     matches = _COVERAGE_RE.findall(output)
     if not matches:
         return None
@@ -52,6 +54,16 @@ def _run_coverage_once(
     return proc.returncode == 0, percent, output
 
 
+def _with_pythonpath(env: dict[str, str], lib_path: str) -> dict[str, str]:
+    updated = dict(env)
+    existing = updated.get("PYTHONPATH")
+    if existing:
+        updated["PYTHONPATH"] = f"{lib_path}{os.pathsep}{existing}"
+    else:
+        updated["PYTHONPATH"] = lib_path
+    return updated
+
+
 def _coverage_from_worktree(
     repo_root: str, base_sha: str, env: dict[str, str], settings: dict[str, Any]
 ) -> tuple[bool, float | None, str]:
@@ -66,7 +78,8 @@ def _coverage_from_worktree(
         if add.returncode != 0:
             return False, None, add.stderr.strip() or add.stdout.strip()
         try:
-            return _run_coverage_once(tmpdir, env, settings)
+            work_env = _with_pythonpath(env, os.path.join(tmpdir, "lib"))
+            return _run_coverage_once(tmpdir, work_env, settings)
         finally:
             subprocess.run(
                 ["git", "worktree", "remove", "--force", tmpdir],
@@ -82,6 +95,32 @@ def _coverage_from_worktree(
                 text=True,
                 check=False,
             )
+
+
+def _coverage_min(head_percent: float, threshold: float) -> tuple[bool, str]:
+    if head_percent < threshold:
+        return False, f"Coverage {head_percent:.2f}% is below threshold {threshold:.2f}%"
+    return True, f"Coverage {head_percent:.2f}% meets threshold {threshold:.2f}%"
+
+
+def _coverage_no_decrease(
+    repo_root: str,
+    base_sha: str,
+    env: dict[str, str],
+    settings: dict[str, Any],
+    head_percent: float,
+    allow_drop: float,
+) -> tuple[bool, str]:
+    base_ok, base_percent, base_output = _coverage_from_worktree(
+        repo_root, base_sha, env, settings
+    )
+    if not base_ok:
+        return False, base_output.strip() or "Unable to compute base coverage."
+    if base_percent is None:
+        return False, "Unable to parse base coverage output."
+    if head_percent + allow_drop < base_percent:
+        return False, f"Coverage dropped: base {base_percent:.2f}% -> head {head_percent:.2f}%"
+    return True, f"Coverage stable: base {base_percent:.2f}% -> head {head_percent:.2f}%"
 
 
 def run_coverage(
@@ -102,6 +141,7 @@ def run_coverage(
     env = dict(os.environ)
     env.update(config.env)
     env = with_repo_venv(env, repo_root)
+    env = _with_pythonpath(env, os.path.join(repo_root, "lib"))
 
     ok, head_percent, head_output = _run_coverage_once(repo_root, env, settings)
     if not ok:
@@ -110,20 +150,8 @@ def run_coverage(
         return False, "Unable to parse coverage output."
 
     if mode == "no_decrease":
-        base_ok, base_percent, base_output = _coverage_from_worktree(
-            repo_root, base_sha, env, settings
+        return _coverage_no_decrease(
+            repo_root, base_sha, env, settings, head_percent, allow_drop
         )
-        if not base_ok:
-            return False, base_output.strip() or "Unable to compute base coverage."
-        if base_percent is None:
-            return False, "Unable to parse base coverage output."
-        if head_percent + allow_drop < base_percent:
-            return (
-                False,
-                f"Coverage dropped: base {base_percent:.2f}% -> head {head_percent:.2f}%",
-            )
-        return True, f"Coverage stable: base {base_percent:.2f}% -> head {head_percent:.2f}%"
 
-    if head_percent < threshold:
-        return False, f"Coverage {head_percent:.2f}% is below threshold {threshold:.2f}%"
-    return True, f"Coverage {head_percent:.2f}% meets threshold {threshold:.2f}%"
+    return _coverage_min(head_percent, threshold)

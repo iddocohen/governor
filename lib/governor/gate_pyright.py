@@ -15,6 +15,7 @@ from governor.intent import IntentConfig
 
 
 def pyright_config(settings: dict[str, Any]) -> dict[str, Any]:
+    """Build the pyright config payload for a gate run."""
     mode = str(settings.get("mode", "basic"))
     include = [str(p) for p in (settings.get("include") or ["lib"])]
     exclude = [str(p) for p in (settings.get("exclude") or [])]
@@ -37,6 +38,7 @@ def pyright_config(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def pyright_command() -> list[str]:
+    """Resolve the pyright command to execute."""
     pyright = shutil.which("pyright")
     if pyright:
         return [pyright]

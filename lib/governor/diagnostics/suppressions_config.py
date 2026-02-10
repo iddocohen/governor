@@ -49,6 +49,7 @@ def scan_config_suppressions(
     require_justification: bool,
     token: str,
 ) -> list[Diagnostic]:
+    """Detect newly added suppression config lines lacking justification."""
     diagnostics: list[Diagnostic] = []
     for path in sorted(snapshot):
         if not path.endswith("pyproject.toml") and not path.endswith("ruff.toml"):
