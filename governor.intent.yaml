@@ -276,9 +276,9 @@ intents:
       categories: []
       codes: []
     diff_budgets:
-      max_files_changed: 100
-      max_lines_changed: 12000
-      max_lines_added: 6000
-      max_lines_removed: 6000
+      max_files_changed: 50
+      max_lines_changed: 5000
+      max_lines_added: 2500
+      max_lines_removed: 2500
     allowed_paths: []
     forbidden_paths: []
