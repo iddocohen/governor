@@ -4,28 +4,27 @@ from pathlib import Path
 
 from governor.diff import DiffResult
 from governor.gates import complexity, doc_public_symbols, docstrings, safe_interpolation, slop_diff
+from tests.util import write_text
 
 
-def _write(path: Path, content: str) -> None:
-    """Write content to a path, creating parents."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-
-
-def test_gate_modules(tmp_path: Path) -> None:
-    """Cover gate run functions with a minimal diff."""
-    _write(
+def _sample_diff(tmp_path: Path) -> DiffResult:
+    """Create a minimal diff for gate checks."""
+    write_text(
         tmp_path / "mod.py",
         "def api(x, y):\n    return x + y\n# TODO: fix\n",
     )
-    diff = DiffResult(
+    return DiffResult(
         changed_files=["mod.py"],
         total_added=3,
         total_removed=0,
         changed_lines={"mod.py": {1, 2, 3}},
         file_stats={},
     )
-    policies = {
+
+
+def _sample_policies() -> dict[str, object]:
+    """Return a policy payload for gate testing."""
+    return {
         "docs_policy": {"docstring_required": True},
         "public_api": {
             "require_docstring": True,
@@ -55,22 +54,47 @@ def test_gate_modules(tmp_path: Path) -> None:
         },
     }
 
+
+def test_gate_docstrings(tmp_path: Path) -> None:
+    """Fail when docstrings are missing."""
+    diff = _sample_diff(tmp_path)
+    policies = _sample_policies()
     ok, message = docstrings.run(repo_root=str(tmp_path), diff=diff, policies=policies)
     assert not ok
     assert "Missing docstring" in message
 
+
+def test_gate_doc_public_symbols(tmp_path: Path) -> None:
+    """Fail when public symbols lack docs or hints."""
+    diff = _sample_diff(tmp_path)
+    policies = _sample_policies()
     ok, message = doc_public_symbols.run(repo_root=str(tmp_path), diff=diff, policies=policies)
     assert not ok
     assert "Public function missing" in message
 
+
+def test_gate_complexity(tmp_path: Path) -> None:
+    """Fail when simplicity limits are exceeded."""
+    diff = _sample_diff(tmp_path)
+    policies = _sample_policies()
     ok, message = complexity.run(repo_root=str(tmp_path), diff=diff, policies=policies)
     assert not ok
     assert "max_params" in message
 
+
+def test_gate_slop_diff(tmp_path: Path) -> None:
+    """Fail when diff introduces slop markers."""
+    diff = _sample_diff(tmp_path)
+    policies = _sample_policies()
     ok, message = slop_diff.run(repo_root=str(tmp_path), diff=diff, policies=policies)
     assert not ok
     assert "Junk marker" in message
 
+
+def test_gate_safe_interpolation(tmp_path: Path) -> None:
+    """Pass when template policy matches defaults."""
+    diff = _sample_diff(tmp_path)
+    policies = _sample_policies()
     ok, message = safe_interpolation.run(repo_root=str(tmp_path), diff=diff, policies=policies)
     assert ok
     assert message == ""

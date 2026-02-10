@@ -11,34 +11,28 @@ from governor.policy import (
     simplicity_issues,
 )
 from governor.slop_checks import public_symbol_issues, slop_diff_issues
+from tests.util import write_text
 
 
-def _write(path: Path, content: str) -> None:
-    """Write content to a path, creating parents."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-
-
-def test_policy_checks(tmp_path: Path) -> None:
-    """Exercise policy checks on a synthetic repo."""
-    _write(
+def _policy_repo(tmp_path: Path) -> DiffResult:
+    """Create a small repo for policy checks."""
+    write_text(
         tmp_path / "main.py",
         "def no_doc(a, b, c, d, e, f):\n    return a\n",
     )
-    _write(
+    write_text(
         tmp_path / "pkg1" / "mod.py",
         'def shared():\n    """Docstring."""\n    return 1\n',
     )
-    _write(
+    write_text(
         tmp_path / "pkg2" / "mod.py",
         'def shared():\n    """Docstring."""\n    return 1\n',
     )
-    _write(
+    write_text(
         tmp_path / "solo.py",
         'def lonely():\n    """Docstring."""\n    return 3\n',
     )
-
-    diff = DiffResult(
+    return DiffResult(
         changed_files=["main.py", "pkg1/mod.py", "solo.py"],
         total_added=10,
         total_removed=2,
@@ -46,14 +40,17 @@ def test_policy_checks(tmp_path: Path) -> None:
         file_stats={},
     )
 
+
+def test_policy_budget_docs(tmp_path: Path) -> None:
+    """Exercise diff budgets, docstring, and simplicity policies."""
+    diff = _policy_repo(tmp_path)
     budgets = {
         "max_files_changed": 1,
         "max_lines_changed": 1,
         "max_lines_added": 1,
         "max_lines_removed": 0,
     }
-    budget_issues = diff_budget_issues(diff, budgets)
-    assert budget_issues
+    assert diff_budget_issues(diff, budgets)
 
     docs_policy = {"docstring_required": True, "min_comment_ratio": 0.5}
     doc_issues = docstring_issues(diff, str(tmp_path), docs_policy)
@@ -73,6 +70,10 @@ def test_policy_checks(tmp_path: Path) -> None:
     simp_issues = simplicity_issues(diff, str(tmp_path), simplicity_limits)
     assert any("max_params" in issue for issue in simp_issues)
 
+
+def test_policy_analysis(tmp_path: Path) -> None:
+    """Exercise analysis checks for duplicates and unused code."""
+    diff = _policy_repo(tmp_path)
     analysis = {
         "detect_unused_functions": True,
         "detect_unused_files": True,
@@ -88,8 +89,8 @@ def test_policy_checks(tmp_path: Path) -> None:
     assert any("Duplicate folder content" in issue for issue in analysis_list)
 
 
-def test_slop_checks(tmp_path: Path) -> None:
-    """Validate slop heuristics and public symbol checks."""
+def _slop_diff(tmp_path: Path) -> DiffResult:
+    """Create a diff with slop markers and duplicate blocks."""
     content = "\n".join(
         [
             "def new_api(x):",
@@ -110,12 +111,11 @@ def test_slop_checks(tmp_path: Path) -> None:
             "    return a + b",
         ]
     )
-    _write(tmp_path / "slop.py", content)
-
+    write_text(tmp_path / "slop.py", content)
     changed_lines = {
         "slop.py": {1, 2, 3, 4, 5, 6, 9, 10, 11, 14, 15, 16},
     }
-    diff = DiffResult(
+    return DiffResult(
         changed_files=["slop.py"],
         total_added=12,
         total_removed=0,
@@ -123,6 +123,10 @@ def test_slop_checks(tmp_path: Path) -> None:
         file_stats={},
     )
 
+
+def test_slop_diff(tmp_path: Path) -> None:
+    """Validate slop heuristics for TODOs and duplicates."""
+    diff = _slop_diff(tmp_path)
     slop_settings = {
         "forbid_todos": True,
         "forbid_debug_prints": True,
@@ -136,6 +140,10 @@ def test_slop_checks(tmp_path: Path) -> None:
     assert any("Commented-out code" in issue for issue in slop_issues)
     assert any("Duplicate added block" in issue for issue in slop_issues)
 
+
+def test_public_symbol_issues(tmp_path: Path) -> None:
+    """Validate public symbol docstring and type-hint rules."""
+    diff = _slop_diff(tmp_path)
     public_issues = public_symbol_issues(
         diff,
         str(tmp_path),
