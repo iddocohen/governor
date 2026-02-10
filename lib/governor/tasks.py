@@ -21,6 +21,8 @@ class Task:
     intent: str
     acceptance_criteria: list[str]
     body: str
+    diagnostics_profile: str | None = None
+    diagnostics_enforce: bool = False
 
 
 def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
@@ -45,10 +47,11 @@ def load_task(path: str) -> Task:
     text = task_path.read_text(encoding="utf-8")
     meta, body = _split_front_matter(text)
     required = {"version", "id", "title", "intent", "acceptance_criteria"}
+    optional = {"diagnostics_profile", "diagnostics_enforce"}
     missing = [key for key in required if key not in meta]
     if missing:
         raise TaskParseError(f"Task missing required fields: {', '.join(missing)}")
-    extra = [key for key in meta.keys() if key not in required]
+    extra = [key for key in meta.keys() if key not in required | optional]
     if extra:
         raise TaskParseError(f"Task front matter has unsupported fields: {', '.join(extra)}")
 
@@ -63,4 +66,10 @@ def load_task(path: str) -> Task:
         intent=str(meta["intent"]),
         acceptance_criteria=[str(item) for item in acceptance],
         body=body,
+        diagnostics_profile=(
+            str(meta["diagnostics_profile"])
+            if meta.get("diagnostics_profile") is not None
+            else None
+        ),
+        diagnostics_enforce=bool(meta.get("diagnostics_enforce", False)),
     )

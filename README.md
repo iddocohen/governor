@@ -23,6 +23,10 @@ python -m governor --task tasks/SELF-GOVERN.md \
 - **Tasks**: `tasks/*.md` (YAML front matter)
 - **Architecture contracts**: `docs/architecture-contracts.yaml`
 
+Task front matter can override diagnostics behavior with:
+- `diagnostics_profile: minimal|default|strict`
+- `diagnostics_enforce: true|false`
+
 See:
 - `docs/architecture.md`
 - `docs/intent-schema.md`

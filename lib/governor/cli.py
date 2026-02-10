@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import platform
@@ -15,6 +16,7 @@ from governor.diagnostics.engine import (
     collect_diagnostics,
     diagnostics_fatal,
     diagnostics_summary_line,
+    limit_diagnostics,
 )
 from governor.diagnostics.model import Diagnostic
 from governor.diff import compute_diff
@@ -198,6 +200,14 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config(args.config)
         task = load_task(args.task)
         intent = resolve_intent(config, task.intent)
+        if task.diagnostics_profile:
+            if task.diagnostics_profile not in config.diagnostics_profiles:
+                raise GovernorError(
+                    "Diagnostics profile '{name}' not defined in configuration.".format(
+                        name=task.diagnostics_profile
+                    )
+                )
+            intent = dataclasses.replace(intent, diagnostics_profile=task.diagnostics_profile)
         profile = resolve_profile(config, intent.diagnostics_profile)
 
         ok, message = validate_template_policy(config.template_safety)
@@ -222,9 +232,12 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
 
+        display_diagnostics, truncated = limit_diagnostics(diagnostics, profile.data)
         print(diagnostics_summary_line(summary))
+        if truncated:
+            print("Diagnostics output truncated per category; see evidence for full list.")
         if os.environ.get("GITHUB_ACTIONS"):
-            _emit_annotations(diagnostics)
+            _emit_annotations(display_diagnostics)
 
         env = dict(os.environ)
         env.update(config.env)
@@ -241,10 +254,12 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         decision = _decision_from_gates(gate_results)
+        if task.diagnostics_enforce and (summary.errors or summary.warnings):
+            decision = "fail"
         if diagnostics_fatal(diagnostics, intent, profile.data):
             decision = "fail"
 
-        _write_sarif(diagnostics, config.paths.sarif_path)
+        _write_sarif(display_diagnostics, config.paths.sarif_path)
 
         diff_summary = {
             "files_changed": scoped_diff.changed_files,

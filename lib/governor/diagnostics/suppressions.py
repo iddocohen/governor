@@ -19,6 +19,22 @@ def _justified(line: str, token: str) -> bool:
     return token in line
 
 
+def _suppression_markers(line: str) -> list[str]:
+    lowered = line.lower()
+    markers: set[str] = set()
+    if "noqa" in lowered:
+        markers.add("noqa")
+    if "type: ignore" in lowered or "type:ignore" in lowered:
+        markers.add("type: ignore")
+    if "ruff: noqa" in lowered:
+        markers.add("ruff: noqa")
+    if "pylint: disable" in lowered:
+        markers.add("pylint: disable")
+    if "fmt: off" in lowered or "fmt:off" in lowered:
+        markers.add("fmt: off")
+    return sorted(markers)
+
+
 def _ruff_diagnostics_by_line(
     ruff_diagnostics: list[Diagnostic],
 ) -> dict[tuple[str, int], list[Diagnostic]]:
@@ -58,7 +74,8 @@ def collect_suppression_diagnostics(
             if not (1 <= line_no <= len(lines)):
                 continue
             line = lines[line_no - 1]
-            if "noqa" in line:
+            markers = _suppression_markers(line)
+            if "noqa" in markers:
                 if require_justification and not _justified(line, token):
                     diagnostics.append(
                         Diagnostic(
@@ -79,6 +96,20 @@ def collect_suppression_diagnostics(
                             category="suppressions",
                             message="Noqa suppression added but no diagnostic found on this line",
                             fix="Remove the suppression or explain why it is needed.",
+                            location=DiagnosticLocation(path=path, line=line_no, column=1),
+                            evidence=["suppression"],
+                        )
+                    )
+                markers = [marker for marker in markers if marker != "noqa"]
+            for marker in markers:
+                if require_justification and not _justified(line, token):
+                    diagnostics.append(
+                        Diagnostic(
+                            code="GOV_SUPPRESSION_NEW",
+                            severity=severity,
+                            category="suppressions",
+                            message=f"New suppression '{marker}' added without justification",
+                            fix=f"Add a justification comment using '{token}'.",
                             location=DiagnosticLocation(path=path, line=line_no, column=1),
                             evidence=["suppression"],
                         )

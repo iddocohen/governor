@@ -209,6 +209,51 @@ def _summary(diagnostics: list[Diagnostic]) -> DiagnosticsSummary:
     return DiagnosticsSummary(errors=errors, warnings=warnings, infos=infos)
 
 
+_SEVERITY_ORDER = {"error": 0, "warn": 1, "info": 2}
+
+
+def sort_diagnostics(diagnostics: list[Diagnostic]) -> list[Diagnostic]:
+    """Return diagnostics sorted by severity, category, file, line, code."""
+
+    def key(diag: Diagnostic) -> tuple:
+        severity_rank = _SEVERITY_ORDER.get(diag.severity, 3)
+        category = diag.category or ""
+        if diag.location:
+            path = diag.location.path
+            line = diag.location.line or 0
+            column = diag.location.column or 0
+        else:
+            path = ""
+            line = 0
+            column = 0
+        return (severity_rank, category, path, line, column, diag.code, diag.message)
+
+    return sorted(diagnostics, key=key)
+
+
+def limit_diagnostics(
+    diagnostics: list[Diagnostic],
+    profile: dict[str, Any],
+) -> tuple[list[Diagnostic], bool]:
+    """Limit diagnostics per category for display output."""
+    limits = profile.get("limits", {})
+    per_category = int(limits.get("per_category", 0) or 0)
+    if per_category <= 0:
+        return diagnostics, False
+    counts: dict[str, int] = {}
+    limited: list[Diagnostic] = []
+    truncated = False
+    for diag in diagnostics:
+        category = diag.category or "uncategorized"
+        count = counts.get(category, 0)
+        if count < per_category:
+            limited.append(diag)
+        else:
+            truncated = True
+        counts[category] = count + 1
+    return limited, truncated
+
+
 def _filter_new_only(head: list[Diagnostic], base: list[Diagnostic]) -> list[Diagnostic]:
     """Filter diagnostics to those not present in baseline."""
     base_keys = {diag.key() for diag in base}
@@ -292,7 +337,7 @@ def collect_diagnostics(
     if profile.get("new_only", True):
         head_diags = _filter_new_only(head_diags, base_diags)
 
-    head_diags = sorted(head_diags, key=lambda diag: diag.sort_key())
+    head_diags = sort_diagnostics(head_diags)
     return head_diags, _summary(head_diags), risk_signals, refactor_like
 
 

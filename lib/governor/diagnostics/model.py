@@ -67,3 +67,4 @@ class RiskSignals:
     files_changed: int
     entropy: float
     churn_by_file: dict[str, int]
+    dirs_touched: int | None = None

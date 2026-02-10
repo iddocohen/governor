@@ -81,6 +81,8 @@ diagnostics_profiles:
       churn_file_error: 400
       spread_warn: 15
       spread_error: 30
+      dir_spread_warn: 6
+      dir_spread_error: 12
       entropy_warn: 1.3
       entropy_error: 2.2
       severity: "warn"
@@ -88,6 +90,8 @@ diagnostics_profiles:
       enable: true
       severity: "info"
     hotspots: ["lib/**"]
+    limits:
+      per_category: 10
     coverage:
       mode: "min"       # "min" or "no_decrease"
       threshold: 70     # used when mode=min

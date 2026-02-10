@@ -17,3 +17,5 @@ def test_task_loads() -> None:
     assert task.task_id == "SELF-GOVERN"
     assert task.intent == "self_dogfood"
     assert task.acceptance_criteria
+    assert task.diagnostics_profile == "default"
+    assert task.diagnostics_enforce is False

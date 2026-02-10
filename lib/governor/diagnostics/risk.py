@@ -38,6 +38,8 @@ def collect_risk_diagnostics(
     spread_error = int(settings.get("spread_error", 30))
     entropy_warn = float(settings.get("entropy_warn", 1.3))
     entropy_error = float(settings.get("entropy_error", 2.2))
+    dir_spread_warn = int(settings.get("dir_spread_warn", 6))
+    dir_spread_error = int(settings.get("dir_spread_error", 12))
     diagnostics: list[Diagnostic] = []
     churn_by_file: dict[str, int] = {}
     for path in sorted(diff.file_stats):
@@ -58,6 +60,10 @@ def collect_risk_diagnostics(
                 )
             )
     files_changed = len(diff.changed_files)
+    directories = {
+        (path.split("/", 1)[0] if "/" in path else "<root>") for path in diff.changed_files
+    }
+    dirs_touched = len(directories)
     spread_sev = _severity_for(files_changed, spread_warn, spread_error)
     if spread_sev:
         diagnostics.append(
@@ -67,6 +73,19 @@ def collect_risk_diagnostics(
                 category="risk",
                 message=f"Change spans {files_changed} files",
                 fix="Consider narrowing the change scope if possible.",
+                location=None,
+                evidence=["spread"],
+            )
+        )
+    dir_sev = _severity_for(dirs_touched, dir_spread_warn, dir_spread_error)
+    if dir_sev:
+        diagnostics.append(
+            Diagnostic(
+                code="GOV_DIR_SPREAD",
+                severity=dir_sev,
+                category="risk",
+                message=f"Changes span {dirs_touched} directories",
+                fix="Consider reducing directory spread or splitting the change.",
                 location=None,
                 evidence=["spread"],
             )
@@ -91,5 +110,6 @@ def collect_risk_diagnostics(
         files_changed=files_changed,
         entropy=entropy,
         churn_by_file=churn_by_file,
+        dirs_touched=dirs_touched,
     )
     return diagnostics, signals

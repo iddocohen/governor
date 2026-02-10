@@ -3,6 +3,8 @@ version: 1
 id: "SELF-GOVERN"
 title: "Self-Govern the Governor repository"
 intent: "self_dogfood"
+diagnostics_profile: "default"
+diagnostics_enforce: false
 acceptance_criteria:
   - "Governor runs in CI and produces evidence"
   - "New logic has tests"

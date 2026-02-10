@@ -72,6 +72,10 @@ def write_evidence(inputs: EvidenceInputs, evidence_dir: str) -> str:
     os.makedirs(evidence_dir, exist_ok=True)
     path = os.path.join(evidence_dir, f"{inputs.task.task_id}.{run_id}.json")
 
+    by_category: dict[str, int] = {}
+    for diag in inputs.diagnostics:
+        by_category[diag.category] = by_category.get(diag.category, 0) + 1
+
     payload = {
         "schema_version": 3,
         "run_id": run_id,
@@ -94,6 +98,7 @@ def write_evidence(inputs: EvidenceInputs, evidence_dir: str) -> str:
         },
         "diagnostics": {
             "summary": dataclasses.asdict(inputs.diagnostics_summary),
+            "by_category": by_category,
             "items": [_diagnostic_payload(diag) for diag in inputs.diagnostics],
         },
         "templates": inputs.templates,
