@@ -51,6 +51,15 @@ diagnostics_profiles:
       min_lines: 4
       max_occurrences: 1
       severity: "warn"
+    duplicate_files:
+      min_lines: 4
+      severity: "warn"
+    duplicate_functions:
+      min_lines: 4
+      severity: "warn"
+    duplicate_folders:
+      min_files: 2
+      severity: "warn"
     public_api:
       docstring: "warn"
       type_hints: "warn"

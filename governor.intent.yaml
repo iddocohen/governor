@@ -54,6 +54,15 @@ diagnostics_profiles:
       min_lines: 6
       max_occurrences: 1
       severity: "warn"
+    duplicate_files:
+      min_lines: 6
+      severity: "warn"
+    duplicate_functions:
+      min_lines: 6
+      severity: "warn"
+    duplicate_folders:
+      min_files: 2
+      severity: "warn"
     public_api:
       docstring: "warn"
       type_hints: "warn"
@@ -104,6 +113,15 @@ diagnostics_profiles:
     duplication:
       min_lines: 4
       max_occurrences: 1
+      severity: "warn"
+    duplicate_files:
+      min_lines: 4
+      severity: "warn"
+    duplicate_functions:
+      min_lines: 4
+      severity: "warn"
+    duplicate_folders:
+      min_files: 2
       severity: "warn"
     public_api:
       docstring: "warn"
@@ -156,6 +174,15 @@ diagnostics_profiles:
       min_lines: 4
       max_occurrences: 1
       severity: "warn"
+    duplicate_files:
+      min_lines: 4
+      severity: "error"
+    duplicate_functions:
+      min_lines: 4
+      severity: "error"
+    duplicate_folders:
+      min_files: 2
+      severity: "error"
     public_api:
       docstring: "error"
       type_hints: "warn"

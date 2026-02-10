@@ -145,10 +145,21 @@ def compute_diff(base_sha: str, head_sha: str, repo_root: str = ".") -> DiffSumm
 
 def read_file_at_commit(repo_root: str, sha: str, path: str) -> str | None:
     """Read file content at a given commit SHA."""
-    proc = _run_git(repo_root, ["show", f"{sha}:{path}"])
+    proc = subprocess.run(
+        ["git", "show", f"{sha}:{path}"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
     if proc.returncode != 0:
         return None
-    return proc.stdout
+    data = proc.stdout
+    if b"\x00" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def list_tracked_files(repo_root: str, suffix: str | None = None) -> list[str]:

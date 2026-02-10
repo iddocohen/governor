@@ -15,9 +15,9 @@ only newly introduced diagnostics are reported. Ordering is stable by file/line/
 
 ## Categories
 - **Ruff anti-slop**: simplification, bug patterns, modernization, performance, docs.
-- **Complexity**: cyclomatic thresholds and length budgets.
+- **Complexity**: cyclomatic thresholds and function/file length budgets.
 - **Architecture**: import contracts from `docs/architecture-contracts.yaml`.
-- **Duplication**: repeated blocks introduced in added lines.
+- **Duplication**: repeated blocks introduced in added lines, plus duplicate files/folders/functions.
 - **Public API**: docstrings, type hints, missing tests.
 - **Junk markers**: TODO/FIXME, debug prints, commented-out code, broad exceptions.
 - **Suppressions**: new `# noqa` or ruff ignores require justification.

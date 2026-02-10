@@ -32,6 +32,11 @@ def filter_diff(diff: DiffSummary, include: list[str], exclude: list[str]) -> Di
     )
 
 
+def filter_paths(paths: list[str], include: list[str], exclude: list[str]) -> list[str]:
+    """Filter paths by include/exclude glob patterns."""
+    return [path for path in paths if _matches(path, include) and not _matches(path, exclude)]
+
+
 def path_allowed(path: str, allowed: list[str], forbidden: list[str]) -> bool:
     """Return True if path is allowed by allowed/forbidden patterns."""
     if allowed and not _matches(path, allowed):

@@ -8,6 +8,7 @@ from governor.config import Config
 from governor.diagnostics.model import Diagnostic, DiagnosticsSummary, RiskSignals
 from governor.diff import DiffSummary, list_tracked_files, read_file_at_commit
 from governor.intent import IntentConfig
+from governor.scope import filter_paths
 
 
 @dataclasses.dataclass(frozen=True)
@@ -25,9 +26,15 @@ class DiagnosticsContext:
 def _read_head_file(repo_root: str, path: str) -> str | None:
     """Read a file from the working tree."""
     try:
-        with open(os.path.join(repo_root, path), encoding="utf-8") as f:
-            return f.read()
+        with open(os.path.join(repo_root, path), "rb") as handle:
+            data = handle.read()
     except FileNotFoundError:
+        return None
+    if b"\x00" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
         return None
 
 
@@ -117,6 +124,48 @@ def _collect_duplication(
     )
 
 
+def _collect_duplicate_files(
+    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
+) -> list[Diagnostic]:
+    from governor.diagnostics.duplication import collect_duplicate_file_diagnostics
+
+    profile = _diagnostic_profile(context)
+    return collect_duplicate_file_diagnostics(
+        snapshot,
+        base_snapshot=base_snapshot,
+        diff=context.diff,
+        settings=profile.get("duplicate_files", {}),
+    )
+
+
+def _collect_duplicate_functions(
+    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
+) -> list[Diagnostic]:
+    from governor.diagnostics.duplication import collect_duplicate_function_diagnostics
+
+    profile = _diagnostic_profile(context)
+    return collect_duplicate_function_diagnostics(
+        snapshot,
+        base_snapshot=base_snapshot,
+        diff=context.diff,
+        settings=profile.get("duplicate_functions", {}),
+    )
+
+
+def _collect_duplicate_folders(
+    context: DiagnosticsContext, snapshot: dict[str, str], base_snapshot: dict[str, str]
+) -> list[Diagnostic]:
+    from governor.diagnostics.duplication import collect_duplicate_folder_diagnostics
+
+    profile = _diagnostic_profile(context)
+    return collect_duplicate_folder_diagnostics(
+        snapshot,
+        base_snapshot=base_snapshot,
+        diff=context.diff,
+        settings=profile.get("duplicate_folders", {}),
+    )
+
+
 def _collect_suppressions(
     context: DiagnosticsContext, snapshot: dict[str, str], ruff_diags: list[Diagnostic]
 ) -> list[Diagnostic]:
@@ -177,6 +226,12 @@ def collect_diagnostics(
     if not scope_changed_only:
         files = list_tracked_files(context.repo_root, ".py")
 
+    scope_files = filter_paths(
+        list_tracked_files(context.repo_root),
+        context.intent.scope_include,
+        context.intent.scope_exclude,
+    )
+
     head_snapshot = _build_snapshot(context.repo_root, None, files)
     base_snapshot = _build_snapshot(context.repo_root, context.base_sha, files)
     base_all_snapshot = _build_snapshot(
@@ -184,6 +239,8 @@ def collect_diagnostics(
         context.base_sha,
         list_tracked_files(context.repo_root, ".py"),
     )
+    head_scope_snapshot = _build_snapshot(context.repo_root, None, scope_files)
+    base_scope_snapshot = _build_snapshot(context.repo_root, context.base_sha, scope_files)
 
     head_ruff = _collect_ruff(context, head_snapshot)
     base_ruff = _collect_ruff(context, base_snapshot) if profile.get("new_only", True) else []
@@ -215,6 +272,9 @@ def collect_diagnostics(
     )
 
     head_diags.extend(_collect_duplication(context, head_snapshot, base_all_snapshot))
+    head_diags.extend(_collect_duplicate_functions(context, head_snapshot, base_snapshot))
+    head_diags.extend(_collect_duplicate_files(context, head_scope_snapshot, base_scope_snapshot))
+    head_diags.extend(_collect_duplicate_folders(context, head_scope_snapshot, base_scope_snapshot))
 
     head_diags.extend(_collect_suppressions(context, head_snapshot, head_ruff))
     base_diags.extend(
