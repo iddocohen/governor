@@ -111,9 +111,7 @@ def _coverage_no_decrease(
     head_percent: float,
     allow_drop: float,
 ) -> tuple[bool, str]:
-    base_ok, base_percent, base_output = _coverage_from_worktree(
-        repo_root, base_sha, env, settings
-    )
+    base_ok, base_percent, base_output = _coverage_from_worktree(repo_root, base_sha, env, settings)
     if not base_ok:
         return False, base_output.strip() or "Unable to compute base coverage."
     if base_percent is None:
@@ -150,8 +148,6 @@ def run_coverage(
         return False, "Unable to parse coverage output."
 
     if mode == "no_decrease":
-        return _coverage_no_decrease(
-            repo_root, base_sha, env, settings, head_percent, allow_drop
-        )
+        return _coverage_no_decrease(repo_root, base_sha, env, settings, head_percent, allow_drop)
 
     return _coverage_min(head_percent, threshold)
