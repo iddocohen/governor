@@ -1,278 +1,196 @@
-"""CLI entrypoint for Governor runs."""
+"""CLI entrypoint for Governor v2 filesystem-backed workflows."""
 
 from __future__ import annotations
 
 import argparse
-import dataclasses
-import json
-import os
 import sys
-from dataclasses import asdict
-from typing import Any
+from pathlib import Path
 
-from governor.config import ConfigError, load_config
-from governor.diagnostics.engine import (
-    DiagnosticsContext,
-    collect_diagnostics,
-    diagnostics_fatal,
-    diagnostics_summary_line,
-    limit_diagnostics,
+from governor.v2.commands import (
+    checkpoint,
+    compare,
+    export_config,
+    import_config,
+    init,
+    run_command,
+    show_config,
+    stats,
 )
-from governor.diff import compute_diff
-from governor.evidence import EvidenceInputs, GateResult, write_evidence
-from governor.gates import GateError, run_gates
-from governor.intent import IntentError, resolve_intent, resolve_profile
-from governor.outputs import OutputStore
-from governor.render import TemplateError, render_template, validate_template_policy
-from governor.reporting import emit_annotations, environment_summary, write_sarif
-from governor.scope import filter_diff
-from governor.tasks import Task, TaskParseError, load_task
+from governor.v2.config import ConfigValidationError
+from governor.v2.fs import V2Error
+from governor.v2.terminal import color_enabled
 
 
-class GovernorError(RuntimeError):
-    """Raised for Governor runtime errors."""
+def _normalize_help_aliases(argv: list[str]) -> list[str]:
+    """Translate help aliases to '--help' for ergonomic CLI help discovery."""
+    if not argv:
+        return []
+
+    if argv[0] == "help":
+        if len(argv) == 1:
+            return ["--help"]
+        return _normalize_help_aliases([*argv[1:], "--help"])
+
+    normalized = ["--help" if token == "?" else token for token in argv]
+    if normalized[-1] == "help":
+        normalized[-1] = "--help"
+    return normalized
 
 
-@dataclasses.dataclass(frozen=True)
-class RunContext:
-    """Resolved inputs required for a Governor run."""
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Governor v2")
+    subparsers = parser.add_subparsers(dest="command", required=True)
 
-    repo_root: str
-    base_sha: str
-    head_sha: str
-    config: Any
-    task: Task
-    intent: Any
-    profile: Any
+    init_parser = subparsers.add_parser("init", help="Initialize .governor store")
+    init_parser.set_defaults(command="init")
 
-
-def _first_present(primary: str | None, fallback: str | None) -> str | None:
-    if primary:
-        return primary
-    return fallback
-
-
-def _event_payload_shas(event_path: str | None) -> tuple[str | None, str | None]:
-    if not event_path or not os.path.exists(event_path):
-        return None, None
-    try:
-        with open(event_path, encoding="utf-8") as f:
-            payload = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return None, None
-    pr = payload.get("pull_request") or {}
-    base_sha = pr.get("base", {}).get("sha")
-    head_sha = pr.get("head", {}).get("sha")
-    return base_sha, head_sha
-
-
-def _resolve_shas(base: str | None, head: str | None) -> tuple[str, str]:
-    base_sha = _first_present(base, os.environ.get("GITHUB_BASE_SHA"))
-    head_sha = _first_present(head, os.environ.get("GITHUB_HEAD_SHA"))
-    if base_sha and head_sha:
-        return base_sha, head_sha
-    event_base, event_head = _event_payload_shas(os.environ.get("GITHUB_EVENT_PATH"))
-    if not base_sha:
-        base_sha = event_base
-    if not head_sha:
-        head_sha = event_head
-    if not base_sha or not head_sha:
-        raise GovernorError(
-            "Base and head SHAs are required. Provide --base-sha/--head-sha or set GitHub env vars."
-        )
-    return base_sha, head_sha
-
-
-def _render_templates(
-    task, outputs: OutputStore, template_policy: dict[str, Any]
-) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = []
-    context = {"outputs": outputs.outputs}
-    for template in [task.body, *task.acceptance_criteria]:
-        rendered, event = render_template(template, context, template_policy)
-        events.append(asdict(event))
-        _ = rendered
-    return events
-
-
-def _decision_from_gates(gates: list[GateResult]) -> str:
-    for result in gates:
-        if result.status == "fail":
-            return "fail"
-    return "pass"
-
-
-def _resolve_context(args: argparse.Namespace) -> RunContext:
-    base_sha, head_sha = _resolve_shas(args.base_sha, args.head_sha)
-    config = load_config(args.config)
-    task = load_task(args.task)
-    intent = resolve_intent(config, task.intent)
-    if task.diagnostics_profile:
-        if task.diagnostics_profile not in config.diagnostics_profiles:
-            raise GovernorError(
-                f"Diagnostics profile '{task.diagnostics_profile}' not defined in configuration."
-            )
-        intent = dataclasses.replace(intent, diagnostics_profile=task.diagnostics_profile)
-    profile = resolve_profile(config, intent.diagnostics_profile)
-
-    ok, message = validate_template_policy(config.template_safety)
-    if not ok:
-        raise GovernorError(message)
-
-    return RunContext(
-        repo_root=args.repo_root,
-        base_sha=base_sha,
-        head_sha=head_sha,
-        config=config,
-        task=task,
-        intent=intent,
-        profile=profile,
+    run_parser = subparsers.add_parser("run", help="Run module gates + diagnostics")
+    run_parser.add_argument("targets", nargs="*", help="Paths or globs to evaluate")
+    run_parser.add_argument(
+        "--profile",
+        help="Override diagnostics profile for this run (for example: minimal/default/strict)",
     )
+    run_parser.set_defaults(command="run")
+
+    checkpoint_parser = subparsers.add_parser("checkpoint", help="Create/update a checkpoint label")
+    checkpoint_parser.add_argument("label", help="Checkpoint label")
+    checkpoint_parser.add_argument("--run", dest="run_id", help="Run id or label to map")
+    checkpoint_parser.set_defaults(command="checkpoint")
+
+    compare_parser = subparsers.add_parser("compare", help="Compare two run summaries")
+    compare_parser.add_argument("x", help="Left run id or label")
+    compare_parser.add_argument("y", help="Right run id or label")
+    compare_parser.set_defaults(command="compare")
+
+    stats_parser = subparsers.add_parser("stats", help="Show run stats")
+    stats_parser.add_argument("ref", nargs="?", help="Optional run id or label")
+    stats_parser.add_argument(
+        "view",
+        nargs="?",
+        help="Optional literal 'detail' to explicitly request expanded run details",
+    )
+    stats_parser.add_argument(
+        "--delete",
+        dest="delete_ref",
+        metavar="REF",
+        help="Delete stats/artifacts by run id, checkpoint label, or glob pattern",
+    )
+    stats_parser.set_defaults(command="stats")
+
+    config_parser = subparsers.add_parser("config", help="Show effective Governor configuration")
+    config_parser.set_defaults(command="config")
+
+    export_parser = subparsers.add_parser("export", help="Export resources")
+    export_sub = export_parser.add_subparsers(dest="export_target", required=True)
+    export_config_parser = export_sub.add_parser("config", help="Export config.json")
+    export_config_parser.add_argument("--output", help="Output path (defaults to stdout)")
+    export_config_parser.set_defaults(command="export_config")
+
+    import_parser = subparsers.add_parser("import", help="Import resources")
+    import_sub = import_parser.add_subparsers(dest="import_target", required=True)
+    import_config_parser = import_sub.add_parser("config", help="Import config.json")
+    import_config_parser.add_argument("path", help="Path to JSON config")
+    import_config_parser.set_defaults(command="import_config")
+
+    return parser
 
 
-def _compute_scoped_diff(context: RunContext):
-    diff = compute_diff(context.base_sha, context.head_sha, repo_root=context.repo_root)
-    scoped = filter_diff(diff, context.intent.scope_include, context.intent.scope_exclude)
-    return diff, scoped
+def _emit(line: str) -> None:
+    """Write one line to stdout without using `print`."""
+    sys.stdout.write(f"{line}\n")
 
 
-def _run_diagnostics(context: RunContext, scoped_diff):
-    diagnostics, summary, risk_signals, refactor_like = collect_diagnostics(
-        DiagnosticsContext(
-            repo_root=context.repo_root,
-            base_sha=context.base_sha,
-            head_sha=context.head_sha,
-            diff=scoped_diff,
-            config=context.config,
-            intent=context.intent,
+def _run_init(repo_root: Path) -> int:
+    _emit(init(repo_root))
+    return 0
+
+
+def _run_governor_run(args: argparse.Namespace, repo_root: Path) -> int:
+    summary, diagnostics_line = run_command(
+        repo_root,
+        args.targets,
+        profile=args.profile,
+    )
+    _emit(f"run_id: {summary['run_id']}")
+    _emit(diagnostics_line)
+    _emit(f"decision: {summary['decision']}")
+    return 0 if summary["decision"] == "pass" else 1
+
+
+def _run_checkpoint(args: argparse.Namespace, repo_root: Path) -> int:
+    _emit(checkpoint(repo_root, args.label, args.run_id))
+    return 0
+
+
+def _run_compare(args: argparse.Namespace, repo_root: Path) -> int:
+    _emit(compare(repo_root, args.x, args.y))
+    return 0
+
+
+def _run_stats(args: argparse.Namespace, repo_root: Path) -> int:
+    _emit(
+        stats(
+            repo_root,
+            args.ref,
+            color=color_enabled(sys.stdout),
+            delete_ref=args.delete_ref,
         )
     )
-    display, truncated = limit_diagnostics(diagnostics, context.profile.data)
-    sys.stdout.write(diagnostics_summary_line(summary) + "\n")
-    if truncated:
-        sys.stdout.write("Diagnostics output truncated per category; see evidence for full list.\n")
-    if os.environ.get("GITHUB_ACTIONS"):
-        emit_annotations(display)
-    return diagnostics, summary, risk_signals, refactor_like, display
+    return 0
 
 
-def _run_gate_stage(context: RunContext, scoped_diff):
-    env = dict(os.environ)
-    env.update(context.config.env)
-    return run_gates(
-        context.intent.gates,
-        context.config.gates,
-        context.repo_root,
-        env,
-        scoped_diff,
-        context.intent,
-        context.config,
-        base_sha=context.base_sha,
-        head_sha=context.head_sha,
-    )
+def _run_config(repo_root: Path) -> int:
+    _emit(show_config(repo_root, color=color_enabled(sys.stdout)))
+    return 0
 
 
-def _final_decision(
-    gate_results: list[GateResult],
-    diagnostics,
-    summary,
-    context: RunContext,
-) -> str:
-    decision = _decision_from_gates(gate_results)
-    if context.task.diagnostics_enforce and (summary.errors or summary.warnings):
-        decision = "fail"
-    if diagnostics_fatal(diagnostics, context.intent, context.profile.data):
-        decision = "fail"
-    return decision
+def _run_export_config(args: argparse.Namespace, repo_root: Path) -> int:
+    _emit(export_config(repo_root, args.output))
+    return 0
 
 
-def _write_evidence_bundle(
-    context: RunContext,
-    scoped_diff,
-    gate_results: list[GateResult],
-    diagnostics,
-    summary,
-    templates,
-    risk_signals,
-    refactor_like: bool,
-) -> str:
-    diff_summary = {
-        "files_changed": scoped_diff.changed_files,
-        "lines_added": scoped_diff.total_added,
-        "lines_removed": scoped_diff.total_removed,
-        "file_stats": scoped_diff.file_stats,
-    }
-    return write_evidence(
-        EvidenceInputs(
-            task=context.task,
-            intent_id=context.intent.intent_id,
-            profile_name=context.profile.name,
-            base_sha=context.base_sha,
-            head_sha=context.head_sha,
-            env=environment_summary(),
-            diff_summary=diff_summary,
-            gates=gate_results,
-            diagnostics=diagnostics,
-            diagnostics_summary=summary,
-            templates=templates,
-            risk_signals=risk_signals,
-            refactor_like=refactor_like,
-            artifacts={
-                "sarif": context.config.paths.sarif_path,
-                "outputs": context.config.paths.outputs_path,
-            },
-        ),
-        context.config.paths.evidence_dir,
-    )
+def _run_import_config(args: argparse.Namespace, repo_root: Path) -> int:
+    _emit(import_config(repo_root, args.path))
+    return 0
+
+
+def _dispatch(args: argparse.Namespace, repo_root: Path, parser: argparse.ArgumentParser) -> int:
+    if args.command == "init":
+        return _run_init(repo_root)
+    if args.command == "run":
+        return _run_governor_run(args, repo_root)
+    if args.command == "checkpoint":
+        return _run_checkpoint(args, repo_root)
+    if args.command == "compare":
+        return _run_compare(args, repo_root)
+    if args.command == "stats":
+        if args.view and args.view != "detail":
+            parser.error("stats view must be 'detail' when provided")
+        return _run_stats(args, repo_root)
+    if args.command == "config":
+        return _run_config(repo_root)
+    if args.command == "export_config":
+        return _run_export_config(args, repo_root)
+    if args.command == "import_config":
+        return _run_import_config(args, repo_root)
+    parser.error(f"Unknown command: {args.command}")
+    return 2
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run Governor from the command line."""
-    parser = argparse.ArgumentParser(description="Deterministic Governor")
-    parser.add_argument("--task", required=True, help="Task markdown file")
-    parser.add_argument("--base-sha", help="Base commit SHA")
-    parser.add_argument("--head-sha", help="Head commit SHA")
-    parser.add_argument("--repo-root", default=".", help="Repository root")
-    parser.add_argument("--config", default="governor.intent.yaml", help="Intent YAML config")
-    args = parser.parse_args(argv)
+    """Run Governor v2 from the command line."""
+    normalized_argv = _normalize_help_aliases(argv if argv is not None else sys.argv[1:])
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(normalized_argv)
+    except SystemExit as exc:
+        # argparse uses SystemExit for help and parse failures; keep stable integer returns.
+        return int(exc.code)
+    repo_root = Path(".").resolve()
 
     try:
-        context = _resolve_context(args)
-        _diff, scoped_diff = _compute_scoped_diff(context)
-
-        outputs = OutputStore.load(context.config.paths.outputs_path)
-        outputs.save()
-        template_events = _render_templates(context.task, outputs, context.config.template_safety)
-
-        diagnostics, summary, risk_signals, refactor_like, display = _run_diagnostics(
-            context, scoped_diff
-        )
-        gate_results = _run_gate_stage(context, scoped_diff)
-        decision = _final_decision(gate_results, diagnostics, summary, context)
-
-        write_sarif(display, context.config.paths.sarif_path)
-
-        evidence_path = _write_evidence_bundle(
-            context,
-            scoped_diff,
-            gate_results,
-            diagnostics,
-            summary,
-            template_events,
-            risk_signals,
-            refactor_like,
-        )
-
-        sys.stdout.write(f"Evidence: {evidence_path}\n")
-        return 0 if decision == "pass" else 1
-    except (
-        GovernorError,
-        ConfigError,
-        TaskParseError,
-        IntentError,
-        GateError,
-        TemplateError,
-    ) as exc:
+        return _dispatch(args, repo_root, parser)
+    except (V2Error, ConfigValidationError, RuntimeError, OSError, ValueError) as exc:
         sys.stderr.write(f"Governor error: {exc}\n")
         return 1
 

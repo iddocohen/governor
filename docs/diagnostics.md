@@ -1,44 +1,58 @@
-# Diagnostics Model
+# Diagnostics
 
-Governor emits deterministic diagnostics with a compiler-like structure.
-
-Each diagnostic includes:
-- `code` (e.g., `GOV_COMPLEXITY`)
-- `severity` (`info`, `warn`, `error`)
-- `category` (`simplicity`, `maintainability`, `perf`, `docs`, `architecture`, `risk`, `suppressions`, `testing`)
-- `location` (file/line/column)
-- `message` + `fix` guidance
-
-## Regression-Only Mode
-By default (`new_only: true`), diagnostics are computed for both base and head and
-only newly introduced diagnostics are reported. Ordering is stable by file/line/code.
+Governor v2 keeps legacy diagnostics behavior but routes execution through module YAML entries.
 
 ## Profiles
-Profiles (`minimal`, `default`, `strict`) control thresholds, suppression strictness,
-and output limits. Tasks can override the profile via front matter.
 
-## Categories
-- **Ruff anti-slop**: simplification, bug patterns, modernization, performance, docs.
-- **Complexity**: cyclomatic thresholds and function/file length budgets.
-- **Architecture**: import contracts are configured inline in `governor.intent.yaml`.
-- **Duplication**: repeated blocks introduced in added lines, plus duplicate files/folders/functions.
-- **Public API**: docstrings, type hints, missing tests.
-- **Junk markers**: TODO/FIXME, debug prints, commented-out code, broad exceptions.
-- **Suppressions**: new `# noqa`, `# type: ignore`, `ruff: noqa`, `pylint: disable`, `fmt: off`,
-  and ruff ignore config changes require justification in stricter profiles.
-- **Risk**: churn, spread, entropy.
-- **Refactor notes**: refactor-like detection and hotspot warnings.
-- **Coverage gate policy**: per-profile coverage policy can be minimum threshold or no-decrease.
+Profiles live in `modules/python.yaml.diagnostics_profiles`.
 
-## Output Limits
-Profiles can limit output via `limits.per_category`. Full diagnostics are still recorded
-in evidence artifacts; console output and SARIF are truncated.
+- `minimal`: low noise, high confidence, broad thresholds.
+- `default`: recommended day-to-day profile, fails when errors are present.
+- `strict`: strongest signal with tighter thresholds than default.
 
-## Fatal Diagnostics
-Diagnostics do not fail the run by default. Intents can set
-`diagnostics_fatal` or a `fatal_severity` in a profile to make certain
-categories or severities blocking.
+Profile selection source:
+1. `.governor/config.json.diagnostics_profile`
+2. optional `governor run --profile <name>` per-run override
 
-## Mutation Testing (Nightly)
-Mutation testing runs via a scheduled or manual workflow and uploads results
-as artifacts. It is not executed on every PR.
+Explicit failure overrides:
+- `.governor/config.json.fatal_categories`
+- `.governor/config.json.fatal_codes`
+
+## Migrated Legacy Diagnostics
+
+The following legacy collectors are preserved and now YAML-routed:
+
+- `ruff`
+- `complexity`
+- `architecture`
+- `public_api`
+- `junk`
+- `duplication`
+- `duplicate_functions`
+- `duplicate_files`
+- `duplicate_folders`
+- `suppressions`
+- `risk`
+- `refactor`
+
+These still emit legacy diagnostic codes (for example `GOV_FILE_LENGTH`, `GOV_COMPLEXITY`, `GOV_RUFF_*`).
+
+## Deterministic Profile Effects
+
+Profile settings deterministically change emitted diagnostics by:
+- threshold changes (`warn`/`error` values)
+- severity mapping
+- `new_only` behavior
+- output limit controls (`limits.per_category` + `config.top_n_per_category`)
+
+## Adding a New Diagnostic Rule
+
+1. Implement deterministic collector logic in `lib/governor/diagnostics/`.
+2. Register the collector id in module YAML under `diagnostics`.
+3. Add profile settings for `minimal/default/strict` in module YAML.
+4. Add tests that pin expected codes and severity behavior.
+
+## Suppression / Overrides Policy
+
+Current suppression behavior is deterministic and collector-driven (`suppressions` collector), including justification token checks.
+Per-diagnostic runtime suppressions are not exposed as ad hoc CLI flags in v2.

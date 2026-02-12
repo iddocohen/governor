@@ -65,10 +65,10 @@ def _load_rules(
 ) -> tuple[list[dict[str, Any]], str]:
     inline_rules = contract_config.get("rules")
     if isinstance(inline_rules, list):
-        return _normalized_rules(inline_rules), "governor.intent.yaml"
+        return _normalized_rules(inline_rules), "modules/python.yaml"
     contract_file = str(contract_config.get("contract_file", ""))
     if not contract_file:
-        return [], "governor.intent.yaml"
+        return [], "modules/python.yaml"
     return _normalized_rules(_load_contract_file(repo_root, contract_file)), contract_file
 
 

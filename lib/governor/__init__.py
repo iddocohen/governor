@@ -2,15 +2,10 @@
 
 __all__ = [
     "cli",
-    "config",
-    "intent",
-    "tasks",
     "diff",
-    "render",
-    "outputs",
     "scope",
-    "gates",
     "diagnostics",
+    "v2",
 ]
 
 __version__ = "0.3.0"

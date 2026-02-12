@@ -1,45 +1,58 @@
-# Governor — Deterministic PR Harness
+# Governor v2
 
-Governor is a deterministic, compiler-like harness for PRs. It runs **gates**
-(pass/fail) and emits **diagnostics** (warnings/notes) without modifying code.
-By default, diagnostics are **regression-only** (new issues introduced by the PR).
+Governor v2 is a deterministic, filesystem-backed quality harness for code changes.
+It runs YAML-defined gates and diagnostics, stores immutable run artifacts under `.governor/`, and supports fast summary operations (`stats`, `compare`, `checkpoint`) without parsing raw logs.
 
-## Install (dev)
+## 5-Minute Quickstart
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
 
-## Run locally
 ```bash
-python -m governor --task tasks/SELF-GOVERN.md \
-  --base-sha $(git merge-base origin/main HEAD) \
-  --head-sha $(git rev-parse HEAD)
+governor init
+governor run .
+governor run . --profile strict
+governor stats
+governor checkpoint good
+latest=$(NO_COLOR=1 governor stats | awk 'NR>3 {print $1}' | tail -n 1)
+governor compare good "$latest"
 ```
 
-## Configuration
-- **Intent config**: `governor.intent.yaml`
-- **Tasks**: `tasks/*.md` (YAML front matter)
-- **Architecture contracts**: `docs/architecture-contracts.yaml`
+Example output (shortened):
 
-Task front matter can override diagnostics behavior with:
-- `diagnostics_profile: minimal|default|strict`
-- `diagnostics_enforce: true|false`
+```text
+$ governor run .
+run_id: 20260211T134823Z_dc5a4c8
+8 errors, 24 warnings, 0 info
+decision: fail
 
-See:
-- `docs/architecture.md`
-- `docs/intent-schema.md`
+$ governor stats
+Runs: 1
+run_id                   decision  err  warn  info  gates(pass/fail)  checkpoint  labels
+-----------------------  --------  ---  ----  ----  ----------------  ----------  ------
+20260211T134823Z_dc5a4c8 fail      8    24    0     1/2               no          -
+```
+
+## What Is New in v2
+
+- Filesystem store (no SQLite) in `.governor/`
+- Immutable run directories + append-only `index/runs.jsonl`
+- YAML modules in `modules/*.yaml` for gates + diagnostics
+- Deterministic JMESPath-based evaluator (no Jinja templating)
+- Config import/export as JSON
+- Single runtime policy file: `.governor/config.json`
+- Module-owned diagnostics profiles in `modules/python.yaml`
+
+## Docs
+
+- `docs/index.md`
+- `docs/quickstart.md`
+- `docs/concepts.md`
+- `docs/cli.md`
+- `docs/config.md`
+- `docs/modules.md`
 - `docs/diagnostics.md`
-- `docs/variables-and-interpolation.md`
-- `docs/running.md`
-
-## Evidence & Artifacts
-Evidence bundles are written to:
-```
-.governor/evidence/<TASK_ID>.<RUN_ID>.json
-```
-Diagnostics SARIF is written to:
-```
-.governor/diagnostics.sarif
-```
+- `docs/troubleshooting.md`
