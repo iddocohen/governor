@@ -22,7 +22,7 @@ gates:
       source: inline
   - id: ruff
     kind: shell
-    command: [ruff, check, --output-format, json, '{targets}']
+    command: [ruff, check, --output-format, json, '{python_targets}']
     structured_output:
       format: json
       source: stdout
@@ -48,9 +48,11 @@ diagnostics_profiles:
 - `kind: shell`: executes command list with placeholders:
   - `{targets}` expands to selected targets
   - `{python_targets}` expands to filtered Python targets
+  - `{pyright_targets}` expands to profile-configured pyright paths (or python targets)
+  - `{coverage_include_args}` expands to deterministic `--cov=<path>` arguments
   - `{run_dir}` expands to temporary run artifact directory
 - `kind: python`: built-in deterministic runner.
-  - current built-in: `runner: budget`
+  - current built-ins: `runner: budget`, `runner: coverage`
 
 Gate execution order is configured in `.governor/config.json.gate_order`.
 
@@ -103,13 +105,40 @@ gates:
       missing: false
   - id: pytest
     kind: shell
-    command: [pytest, -q, --junitxml, '{run_dir}/pytest.junit.xml']
+    command:
+      [
+        pytest,
+        -q,
+        --junitxml,
+        '{run_dir}/pytest.junit.xml',
+        '{coverage_include_args}',
+        --cov-report=json:{run_dir}/coverage.json,
+      ]
     structured_output:
       format: junit
       source: file
       path: '{run_dir}/pytest.junit.xml'
     pass_when:
       expression: tests.failures == `0` && tests.errors == `0`
+      missing: error
+  - id: pyright
+    kind: shell
+    command: [pyright, --outputjson, '{pyright_targets}']
+    structured_output:
+      format: json
+      source: stdout
+    pass_when:
+      expression: summary.errorCount == `0`
+      missing: error
+  - id: coverage
+    kind: python
+    runner: coverage
+    command: []
+    structured_output:
+      format: json
+      source: inline
+    pass_when:
+      expression: passed == `true`
       missing: error
 diagnostics:
   - id: ruff
@@ -129,8 +158,9 @@ diagnostics_profiles:
 How evaluation works:
 1. `ruff` gate captures JSON list of findings from stdout.
 2. Expression `length(@) == 0` must be true to pass.
-3. `pytest` gate captures JUnit XML, maps it to `tests.failures/tests.errors` facts.
-4. Expression checks both counts are zero.
+3. `pyright` gate captures JSON and checks `summary.errorCount == 0`.
+4. `pytest` gate captures JUnit XML and also writes `{run_dir}/coverage.json`.
+5. `coverage` runner reads coverage JSON, applies profile policy, and emits `percent/mode/passed`.
 
 ## Adding a New Gate
 

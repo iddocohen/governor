@@ -251,11 +251,55 @@ def _run_budget_gate(
     return exit_code, message, "", structured
 
 
+def _to_string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if str(item).strip()]
+
+
+def _to_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _profile_settings(module: ModuleDefinition, profile_name: str) -> dict[str, Any]:
+    profile = module.diagnostics_profiles.get(profile_name)
+    if isinstance(profile, dict):
+        return profile
+    return {}
+
+
+def _coverage_include_args(profile_settings: dict[str, Any], repo_root: Path) -> list[str]:
+    coverage = profile_settings.get("coverage")
+    include = _to_string_list((coverage or {}).get("include") if isinstance(coverage, dict) else [])
+    existing = sorted({path for path in include if (repo_root / path).exists()})
+    if not existing:
+        return ["--cov=."]
+    return [f"--cov={path}" for path in existing]
+
+
+def _pyright_targets(
+    profile_settings: dict[str, Any],
+    repo_root: Path,
+    python_targets: list[str],
+) -> list[str]:
+    pyright = profile_settings.get("pyright")
+    include = _to_string_list((pyright or {}).get("include") if isinstance(pyright, dict) else [])
+    configured = sorted({path for path in include if (repo_root / path).exists()})
+    if configured:
+        return configured
+    return sorted(set(python_targets))
+
+
 def _expand_command(
     command: list[str],
     targets: list[str],
     python_targets: list[str],
     run_dir: Path,
+    coverage_include_args: list[str],
+    pyright_targets: list[str],
 ) -> list[str]:
     expanded: list[str] = []
     for token in command:
@@ -264,6 +308,12 @@ def _expand_command(
             continue
         if token == "{python_targets}":
             expanded.extend(python_targets)
+            continue
+        if token == "{coverage_include_args}":
+            expanded.extend(coverage_include_args)
+            continue
+        if token == "{pyright_targets}":
+            expanded.extend(pyright_targets)
             continue
         expanded.append(token.replace("{run_dir}", str(run_dir)))
     return expanded
@@ -346,11 +396,24 @@ def _run_shell_gate(
     targets: list[str],
     python_targets: list[str],
     run_dir: Path,
+    profile_settings: dict[str, Any],
 ) -> tuple[int, str, str, dict[str, Any] | None, list[str]]:
-    if "{python_targets}" in gate.command and not python_targets:
-        return 0, "[]", "", [], ["skip:no-python-targets"]
+    coverage_include_args = _coverage_include_args(profile_settings, repo_root)
+    pyright_targets = _pyright_targets(profile_settings, repo_root, python_targets)
 
-    cmd = _expand_command(gate.command, targets, python_targets, run_dir)
+    if "{python_targets}" in gate.command and not python_targets:
+        return 0, "[]", "", None, ["skip:no-python-targets"]
+    if "{pyright_targets}" in gate.command and not pyright_targets:
+        return 0, "[]", "", None, ["skip:no-pyright-targets"]
+
+    cmd = _expand_command(
+        gate.command,
+        targets,
+        python_targets,
+        run_dir,
+        coverage_include_args,
+        pyright_targets,
+    )
     cmd = _resolve_command(cmd, repo_root)
     env = {**os.environ, "PYTHONHASHSEED": "0", "TZ": "UTC", "LC_ALL": "C.UTF-8"}
     venv_bin = repo_root / ".venv" / "bin"
@@ -366,6 +429,74 @@ def _run_shell_gate(
     )
     structured = _structured_payload(gate, stdout=proc.stdout or "", run_dir=run_dir)
     return proc.returncode, proc.stdout or "", proc.stderr or "", structured, cmd
+
+
+def _run_coverage_gate(
+    *,
+    run_dir: Path,
+    profile_settings: dict[str, Any],
+) -> tuple[int, str, str, dict[str, Any]]:
+    coverage_file = run_dir / "coverage.json"
+    if not coverage_file.exists():
+        structured = {
+            "mode": "min",
+            "threshold": 0.0,
+            "percent": None,
+            "passed": False,
+            "reason": "coverage file missing",
+        }
+        return 1, json.dumps(structured, sort_keys=True), "", structured
+
+    try:
+        payload = json.loads(coverage_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        structured = {
+            "mode": "min",
+            "threshold": 0.0,
+            "percent": None,
+            "passed": False,
+            "reason": "invalid coverage json",
+        }
+        return 1, json.dumps(structured, sort_keys=True), "", structured
+    totals = payload.get("totals")
+    if not isinstance(totals, dict):
+        totals = {}
+    percent = _to_float(totals.get("percent_covered"), default=0.0)
+
+    coverage = profile_settings.get("coverage")
+    coverage_settings = coverage if isinstance(coverage, dict) else {}
+    mode = str(coverage_settings.get("mode") or "min")
+    threshold = _to_float(coverage_settings.get("threshold"), default=0.0)
+    allow_drop = _to_float(coverage_settings.get("allow_drop"), default=0.0)
+    baseline_percent = _to_float(coverage_settings.get("baseline_percent"), default=threshold)
+
+    if mode == "off":
+        passed = True
+        reason = "coverage check disabled"
+    elif mode == "min":
+        passed = percent >= threshold
+        reason = f"coverage {percent:.2f}% >= {threshold:.2f}%"
+    elif mode == "no_decrease":
+        passed = (percent + allow_drop) >= baseline_percent
+        reason = (
+            f"coverage {percent:.2f}% + {allow_drop:.2f}% >= "
+            f"{baseline_percent:.2f}% baseline"
+        )
+    else:
+        passed = False
+        reason = f"unsupported coverage mode '{mode}'"
+
+    structured = {
+        "mode": mode,
+        "threshold": threshold,
+        "allow_drop": allow_drop,
+        "baseline_percent": baseline_percent,
+        "percent": percent,
+        "passed": passed,
+        "reason": reason,
+    }
+    exit_code = 0 if passed else 1
+    return exit_code, json.dumps(structured, sort_keys=True), "", structured
 
 
 def _resolve_command(cmd: list[str], repo_root: Path) -> list[str]:
@@ -393,12 +524,19 @@ def _run_gate(
     run_dir: Path,
     policy: dict[str, Any],
     diff: DiffSummary,
+    profile_settings: dict[str, Any],
 ) -> tuple[GateRunResult, dict[str, Any] | None, str, str, list[str]]:
     start = time.perf_counter()
 
     if gate.kind == "python" and gate.runner == "budget":
         exit_code, stdout, stderr, structured = _run_budget_gate(policy, diff)
         cmd = ["runner:budget"]
+    elif gate.kind == "python" and gate.runner == "coverage":
+        exit_code, stdout, stderr, structured = _run_coverage_gate(
+            run_dir=run_dir,
+            profile_settings=profile_settings,
+        )
+        cmd = ["runner:coverage"]
     elif gate.kind == "shell":
         exit_code, stdout, stderr, structured, cmd = _run_shell_gate(
             gate,
@@ -406,6 +544,7 @@ def _run_gate(
             targets=targets,
             python_targets=python_targets,
             run_dir=run_dir,
+            profile_settings=profile_settings,
         )
     else:
         raise RuntimeError(f"Unsupported gate definition: {gate.gate_id}")
@@ -448,10 +587,12 @@ def _run_gates(
     run_dir: Path,
     policy: dict[str, Any],
     diff: DiffSummary,
+    profile_settings: dict[str, Any] | None = None,
 ) -> tuple[list[GateRunResult], dict[str, dict[str, Any]], dict[str, str]]:
     results: list[GateRunResult] = []
     metadata: dict[str, dict[str, Any]] = {}
     raw_outputs: dict[str, str] = {}
+    profile = profile_settings or {}
 
     selected_gate_ids = gate_order or sorted(module.gates)
     for gate_id in selected_gate_ids:
@@ -467,6 +608,7 @@ def _run_gates(
             run_dir=run_dir,
             policy=policy,
             diff=diff,
+            profile_settings=profile,
         )
         results.append(result)
         metadata[gate_id] = {
@@ -507,13 +649,15 @@ def _summary_payload(
     policy: dict[str, Any],
     targets: list[str],
     gate_results: list[GateRunResult],
+    gate_metadata: dict[str, dict[str, Any]],
     diagnostics: DiagnosticsBundle,
     diff: DiffSummary,
     decision: str,
 ) -> dict[str, Any]:
     pass_count = sum(1 for item in gate_results if item.status == "pass")
     fail_count = sum(1 for item in gate_results if item.status == "fail")
-    return {
+
+    payload = {
         "schema_version": 2,
         "run_id": run_id,
         "timestamp_utc": datetime.now(UTC).isoformat(),
@@ -550,10 +694,24 @@ def _summary_payload(
             },
         },
     }
+    coverage = (gate_metadata.get("coverage") or {}).get("structured")
+    if isinstance(coverage, dict):
+        percent = coverage.get("percent")
+        normalized = _to_float(percent, default=-1.0)
+        if normalized < 0:
+            normalized = None
+        if normalized is not None:
+            payload["coverage"] = {
+                "percent": normalized,
+                "mode": str(coverage.get("mode") or "min"),
+                "threshold": _to_float(coverage.get("threshold"), default=0.0),
+                "passed": bool(coverage.get("passed", False)),
+            }
+    return payload
 
 
 def _index_entry(summary: dict[str, Any]) -> dict[str, Any]:
-    return {
+    entry = {
         "schema_version": summary["schema_version"],
         "run_id": summary["run_id"],
         "timestamp_utc": summary["timestamp_utc"],
@@ -566,6 +724,10 @@ def _index_entry(summary: dict[str, Any]) -> dict[str, Any]:
         "gates_pass": summary["gates"]["pass"],
         "gates_fail": summary["gates"]["fail"],
     }
+    coverage = summary.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("percent") is not None:
+        entry["coverage_percent"] = float(coverage["percent"])
+    return entry
 
 
 def run(
@@ -578,6 +740,7 @@ def run(
 ) -> tuple[dict[str, Any], str]:
     """Execute one Governor v2 run and persist artifacts."""
     policy = merged_policy(config)
+    profile_settings = _profile_settings(module, policy["diagnostics_profile"])
     selected = apply_scope(
         resolve_targets(repo_root, targets),
         policy["include_globs"],
@@ -599,6 +762,7 @@ def run(
             run_dir=temp_dir,
             policy=policy,
             diff=diff,
+            profile_settings=profile_settings,
         )
 
         head_sha = _git_sha(repo_root, "HEAD") or ""
@@ -631,6 +795,7 @@ def run(
             policy=policy,
             targets=selected,
             gate_results=gate_results,
+            gate_metadata=gate_metadata,
             diagnostics=diagnostics,
             diff=diff,
             decision=decision,

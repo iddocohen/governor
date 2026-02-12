@@ -22,6 +22,7 @@ def test_init_creates_expected_structure(tmp_path: Path) -> None:
 
     config = load_config(tmp_path / ".governor" / "config.json")
     assert config["schema_version"] == 3
+    assert config["gate_order"] == ["budgets", "ruff", "pyright", "pytest", "coverage"]
 
 
 def test_include_exclude_scope_is_deterministic(tmp_path: Path) -> None:

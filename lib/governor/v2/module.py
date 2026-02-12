@@ -12,6 +12,10 @@ import yaml
 from governor.v2.fs import V2Error, atomic_write_text
 
 MODULE_SCHEMA_VERSION = 1
+PROFILE_ORDER = ["minimal", "default", "strict"]
+SEVERITY_RANK = {"none": 0, "info": 1, "warn": 2, "error": 3}
+PYRIGHT_MODE_RANK = {"basic": 0, "standard": 1, "strict": 2}
+COVERAGE_MODE_RANK = {"off": 0, "min": 1, "no_decrease": 2}
 
 
 class ModuleValidationError(V2Error):
@@ -183,7 +187,7 @@ def default_python_diagnostics_profiles() -> dict[str, dict[str, Any]]:
             "refactor": {"enable": True, "severity": "info"},
             "hotspots": ["lib/governor/**"],
             "limits": {"per_category": 10},
-            "coverage": {"mode": "min", "threshold": 35, "include": ["lib", "tests"]},
+            "coverage": {"mode": "min", "threshold": 45, "include": ["lib", "tests"]},
             "pyright": {"mode": "standard", "include": ["lib"]},
         },
         "strict": {
@@ -249,11 +253,7 @@ def default_python_diagnostics_profiles() -> dict[str, dict[str, Any]]:
             "refactor": {"enable": True, "severity": "info"},
             "hotspots": ["lib/governor/**"],
             "limits": {"per_category": 20},
-            "coverage": {
-                "mode": "no_decrease",
-                "allow_drop": 15.0,
-                "include": ["lib", "tests"],
-            },
+            "coverage": {"mode": "min", "threshold": 55, "include": ["lib", "tests"]},
             "pyright": {"mode": "strict", "include": ["lib"]},
         },
     }
@@ -296,6 +296,16 @@ def default_python_module_yaml() -> str:
                 },
             },
             {
+                "id": "pyright",
+                "kind": "shell",
+                "command": ["pyright", "--outputjson", "{pyright_targets}"],
+                "structured_output": {"format": "json", "source": "stdout"},
+                "pass_when": {
+                    "expression": "summary.errorCount == `0`",
+                    "missing": "error",
+                },
+            },
+            {
                 "id": "pytest",
                 "kind": "shell",
                 "command": [
@@ -303,6 +313,8 @@ def default_python_module_yaml() -> str:
                     "-q",
                     "--junitxml",
                     "{run_dir}/pytest.junit.xml",
+                    "{coverage_include_args}",
+                    "--cov-report=json:{run_dir}/coverage.json",
                 ],
                 "structured_output": {
                     "format": "junit",
@@ -311,6 +323,17 @@ def default_python_module_yaml() -> str:
                 },
                 "pass_when": {
                     "expression": "tests.failures == `0` && tests.errors == `0`",
+                    "missing": "error",
+                },
+            },
+            {
+                "id": "coverage",
+                "kind": "python",
+                "runner": "coverage",
+                "command": [],
+                "structured_output": {"format": "json", "source": "inline"},
+                "pass_when": {
+                    "expression": "passed == `true`",
                     "missing": "error",
                 },
             },
@@ -424,6 +447,163 @@ def _parse_profiles(raw: Any, module_name: str) -> dict[str, dict[str, Any]]:
     return profiles
 
 
+def _nested(profile: dict[str, Any], *keys: str) -> Any:
+    current: Any = profile
+    for key in keys:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def _number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _require_monotonic_non_decreasing(
+    *,
+    profiles: dict[str, dict[str, Any]],
+    path: tuple[str, ...],
+    rank: dict[str, int] | None = None,
+) -> None:
+    values = [_nested(profiles[name], *path) for name in PROFILE_ORDER]
+    if any(value is None for value in values):
+        return
+
+    if rank is not None:
+        labels = [str(value) for value in values]
+        if any(label not in rank for label in labels):
+            raise ModuleValidationError(f"Unsupported value for {'.'.join(path)}: {labels}")
+        normalized = [rank[label] for label in labels]
+    else:
+        normalized = [_number(value) for value in values]
+        if any(value is None for value in normalized):
+            raise ModuleValidationError(f"{'.'.join(path)} must be numeric across profiles")
+
+    assert normalized[0] is not None
+    assert normalized[1] is not None
+    assert normalized[2] is not None
+    if not (normalized[0] <= normalized[1] <= normalized[2]):
+        raise ModuleValidationError(
+            f"Non-monotonic profile values for {'.'.join(path)} "
+            f"(minimal/default/strict={values})"
+        )
+
+
+def _require_monotonic_non_increasing(
+    *,
+    profiles: dict[str, dict[str, Any]],
+    path: tuple[str, ...],
+) -> None:
+    values = [_nested(profiles[name], *path) for name in PROFILE_ORDER]
+    if any(value is None for value in values):
+        return
+    normalized = [_number(value) for value in values]
+    if any(value is None for value in normalized):
+        raise ModuleValidationError(f"{'.'.join(path)} must be numeric across profiles")
+
+    assert normalized[0] is not None
+    assert normalized[1] is not None
+    assert normalized[2] is not None
+    if not (normalized[0] >= normalized[1] >= normalized[2]):
+        raise ModuleValidationError(
+            f"Non-monotonic profile values for {'.'.join(path)} "
+            f"(minimal/default/strict={values})"
+        )
+
+
+def _validate_python_profile_monotonicity(profiles: dict[str, dict[str, Any]]) -> None:
+    if not all(name in profiles for name in PROFILE_ORDER):
+        return
+
+    severity_paths = [
+        ("fatal_severity",),
+        ("duplication", "severity"),
+        ("duplicate_files", "severity"),
+        ("duplicate_functions", "severity"),
+        ("duplicate_folders", "severity"),
+        ("public_api", "docstring"),
+        ("public_api", "type_hints"),
+        ("public_api", "require_tests"),
+        ("junk_markers", "todo"),
+        ("junk_markers", "debug_print"),
+        ("junk_markers", "commented_code"),
+        ("junk_markers", "broad_exception"),
+        ("suppression", "severity"),
+        ("architecture", "severity"),
+        ("risk", "severity"),
+    ]
+    for path in severity_paths:
+        _require_monotonic_non_decreasing(
+            profiles=profiles,
+            path=path,
+            rank=SEVERITY_RANK,
+        )
+
+    decreasing_paths = [
+        ("complexity", "warn"),
+        ("complexity", "error"),
+        ("complexity", "function_length_warn"),
+        ("complexity", "function_length_error"),
+        ("complexity", "file_length_warn"),
+        ("complexity", "file_length_error"),
+        ("duplication", "min_lines"),
+        ("duplicate_files", "min_lines"),
+        ("duplicate_functions", "min_lines"),
+        ("duplicate_folders", "min_files"),
+        ("risk", "churn_file_warn"),
+        ("risk", "churn_file_error"),
+        ("risk", "spread_warn"),
+        ("risk", "spread_error"),
+        ("risk", "dir_spread_warn"),
+        ("risk", "dir_spread_error"),
+        ("risk", "entropy_warn"),
+        ("risk", "entropy_error"),
+    ]
+    for path in decreasing_paths:
+        _require_monotonic_non_increasing(profiles=profiles, path=path)
+
+    _require_monotonic_non_decreasing(
+        profiles=profiles,
+        path=("limits", "per_category"),
+    )
+    _require_monotonic_non_decreasing(
+        profiles=profiles,
+        path=("pyright", "mode"),
+        rank=PYRIGHT_MODE_RANK,
+    )
+    _require_monotonic_non_decreasing(
+        profiles=profiles,
+        path=("coverage", "mode"),
+        rank=COVERAGE_MODE_RANK,
+    )
+
+    coverage_modes = [
+        str(_nested(profiles[name], "coverage", "mode") or "") for name in PROFILE_ORDER
+    ]
+    if all(mode == "min" for mode in coverage_modes):
+        _require_monotonic_non_decreasing(
+            profiles=profiles,
+            path=("coverage", "threshold"),
+        )
+    if all(mode == "no_decrease" for mode in coverage_modes):
+        _require_monotonic_non_increasing(
+            profiles=profiles,
+            path=("coverage", "allow_drop"),
+        )
+
+
+def _validate_profile_monotonicity(
+    module_name: str,
+    profiles: dict[str, dict[str, Any]],
+) -> None:
+    if module_name == "python":
+        _validate_python_profile_monotonicity(profiles)
+
+
 def load_module(path: Path) -> ModuleDefinition:
     """Load and validate module YAML."""
     with path.open(encoding="utf-8") as handle:
@@ -448,10 +628,13 @@ def load_module(path: Path) -> ModuleDefinition:
         _parse_diagnostic(_as_mapping(entry, "diagnostic entry")) for entry in diagnostics_raw
     ]
 
+    profiles = _parse_profiles(data.get("diagnostics_profiles"), module_name)
+    _validate_profile_monotonicity(module_name, profiles)
+
     return ModuleDefinition(
         schema_version=version,
         module_name=module_name,
         gates=gates,
         diagnostics=diagnostics,
-        diagnostics_profiles=_parse_profiles(data.get("diagnostics_profiles"), module_name),
+        diagnostics_profiles=profiles,
     )

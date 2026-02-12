@@ -135,6 +135,20 @@ def _format_cell(value: Any) -> str:
     return str(value)
 
 
+def _to_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_percent(value: Any) -> str:
+    numeric = _to_float(value)
+    if numeric is None:
+        return "-"
+    return f"{numeric:.2f}"
+
+
 def _diagnostic_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
     severity = str(item.get("severity") or "")
     severity_rank = {"error": 0, "warn": 1, "info": 2}.get(severity, 3)
@@ -214,6 +228,13 @@ def _format_run_detail(
             f"deleted={summary['budgets']['actual']['lines_deleted']}"
         ),
     ]
+    coverage = summary.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("percent") is not None:
+        lines.append(
+            "coverage: "
+            f"percent={_format_percent(coverage.get('percent'))} "
+            f"mode={coverage.get('mode', '-')}"
+        )
 
     targets = summary.get("targets") or evidence.get("targets") or []
     if isinstance(targets, list):
@@ -400,10 +421,12 @@ def _stats_table(
 ) -> str:
     headers = [
         "run_id",
+        "profile",
         "decision",
         "err",
         "warn",
         "info",
+        "cov%",
         "gates(pass/fail)",
         "checkpoint",
         "labels",
@@ -417,10 +440,12 @@ def _stats_table(
         rows.append(
             [
                 str(item["run_id"]),
+                str(item.get("diagnostics_profile") or "-"),
                 str(item["decision"]),
                 str(item["errors"]),
                 str(item["warnings"]),
                 str(item["info"]),
+                _format_percent(item.get("coverage_percent")),
                 f"{item['gates_pass']}/{item['gates_fail']}",
                 checkpoint_text,
                 labels_text,
@@ -442,7 +467,7 @@ def _stats_table(
     output_rows: list[str] = [style.bold(f"Runs: {len(rows)}"), header_line, divider]
     for row in rows:
         line = _fmt(row)
-        decision = row[1]
+        decision = row[2]
         if decision == "pass":
             line = style.green(line)
         elif decision == "fail":
@@ -542,12 +567,17 @@ def compare(repo_root: Path, x: str, y: str) -> str:
     left = _resolve_summary(repo_root, x)
     right = _resolve_summary(repo_root, y)
 
-    def delta(path: list[str]) -> int:
-        left_value = left
-        right_value = right
+    def _at(payload: dict[str, Any], path: list[str]) -> Any:
+        current: Any = payload
         for key in path:
-            left_value = left_value[key]
-            right_value = right_value[key]
+            if not isinstance(current, dict):
+                raise RuntimeError(f"Invalid summary structure at {'.'.join(path)}")
+            current = current.get(key)
+        return current
+
+    def delta(path: list[str]) -> int:
+        left_value = _at(left, path)
+        right_value = _at(right, path)
         return int(right_value) - int(left_value)
 
     lines = [

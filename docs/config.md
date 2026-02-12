@@ -21,7 +21,7 @@ Governor v2 now uses two configuration layers:
   "path_forbidden": [],
   "module_name": "python",
   "module_path": "modules/python.yaml",
-  "gate_order": ["budgets", "ruff", "pytest"],
+  "gate_order": ["budgets", "ruff", "pyright", "pytest", "coverage"],
   "diagnostics_profile": "default",
   "fatal_categories": [],
   "fatal_codes": [],

@@ -100,7 +100,7 @@ def _function_type_hint_diagnostics(
 
 
 def _diagnose_public_nodes(
-    tree: ast.AST,
+    tree: ast.Module,
     path: str,
     changed_lines: set[int],
     doc_sev: str | None,

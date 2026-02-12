@@ -22,6 +22,18 @@ gates:
   pass_when:
     expression: length(@) == `0`
     missing: 'false'
+- id: pyright
+  kind: shell
+  command:
+  - pyright
+  - --outputjson
+  - '{pyright_targets}'
+  structured_output:
+    format: json
+    source: stdout
+  pass_when:
+    expression: summary.errorCount == `0`
+    missing: error
 - id: pytest
   kind: shell
   command:
@@ -29,12 +41,24 @@ gates:
   - -q
   - --junitxml
   - '{run_dir}/pytest.junit.xml'
+  - '{coverage_include_args}'
+  - --cov-report=json:{run_dir}/coverage.json
   structured_output:
     format: junit
     source: file
     path: '{run_dir}/pytest.junit.xml'
   pass_when:
     expression: tests.failures == `0` && tests.errors == `0`
+    missing: error
+- id: coverage
+  kind: python
+  runner: coverage
+  command: []
+  structured_output:
+    format: json
+    source: inline
+  pass_when:
+    expression: passed == `true`
     missing: error
 diagnostics:
 - id: ruff
@@ -238,7 +262,7 @@ diagnostics_profiles:
       per_category: 10
     coverage:
       mode: min
-      threshold: 35
+      threshold: 45
       include:
       - lib
       - tests
@@ -323,8 +347,8 @@ diagnostics_profiles:
     limits:
       per_category: 20
     coverage:
-      mode: no_decrease
-      allow_drop: 15.0
+      mode: min
+      threshold: 55
       include:
       - lib
       - tests

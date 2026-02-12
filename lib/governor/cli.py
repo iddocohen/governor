@@ -100,6 +100,20 @@ def _emit(line: str) -> None:
     sys.stdout.write(f"{line}\n")
 
 
+def _system_exit_code(value: object) -> int:
+    """Normalize `SystemExit.code` to an integer exit status."""
+    if value is None:
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return 1
+    return 1
+
+
 def _run_init(repo_root: Path) -> int:
     _emit(init(repo_root))
     return 0
@@ -185,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(normalized_argv)
     except SystemExit as exc:
         # argparse uses SystemExit for help and parse failures; keep stable integer returns.
-        return int(exc.code)
+        return _system_exit_code(exc.code)
     repo_root = Path(".").resolve()
 
     try:

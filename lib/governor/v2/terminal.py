@@ -19,8 +19,15 @@ def _enable_windows_ansi(stream: TextIO) -> bool:
         import ctypes
         import msvcrt
 
-        handle = msvcrt.get_osfhandle(stream.fileno())
-        kernel32 = ctypes.windll.kernel32
+        get_osfhandle = getattr(msvcrt, "get_osfhandle", None)
+        if not callable(get_osfhandle):
+            return False
+        handle = get_osfhandle(stream.fileno())
+
+        windll = getattr(ctypes, "windll", None)
+        kernel32 = getattr(windll, "kernel32", None)
+        if kernel32 is None:
+            return False
         mode = ctypes.c_uint()
         if kernel32.GetConsoleMode(handle, ctypes.byref(mode)) == 0:
             return False

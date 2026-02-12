@@ -1,6 +1,6 @@
 # Troubleshooting
 
-## `Governor error: No such file or directory: 'ruff'` or `'pytest'`
+## `Governor error: No such file or directory: 'ruff'`, `'pytest'`, or `'pyright'`
 
 Install dev dependencies and run from activated venv:
 
@@ -8,7 +8,8 @@ Install dev dependencies and run from activated venv:
 pip install -r requirements-dev.txt
 ```
 
-Governor falls back to `python -m ruff` / `python -m pytest` when binaries are not on `PATH`.
+Governor falls back to `python -m ruff`, `python -m pytest`, and `python -m pyright` when
+binaries are not on `PATH`.
 
 ## Structured Output Missing
 

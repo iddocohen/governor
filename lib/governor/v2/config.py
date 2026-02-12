@@ -16,7 +16,8 @@ LEGACY_INTENT_SCHEMA_VERSION = 2
 DEFAULT_CONFIG_PATH = Path(".governor") / "config.json"
 DEFAULT_INTENT_PATH = Path("governor.intent.yaml")
 DEFAULT_MODULE_PATH = Path("modules") / "python.yaml"
-DEFAULT_GATE_ORDER = ["budgets", "ruff", "pytest"]
+DEFAULT_GATE_ORDER = ["budgets", "ruff", "pyright", "pytest", "coverage"]
+LEGACY_GATE_ORDER = ["budgets", "ruff", "pytest"]
 
 
 class ConfigValidationError(V2Error):
@@ -153,8 +154,8 @@ def _convert_v1_intent(payload: dict[str, Any]) -> dict[str, Any]:
         "format": "ruff",
         "lint": "ruff",
         "tests": "pytest",
-        "coverage": "pytest",
-        "pyright": "ruff",
+        "coverage": "coverage",
+        "pyright": "pyright",
     }
     mapped_gates: list[str] = []
     for name in legacy_gate_order:
@@ -304,6 +305,9 @@ def ensure_default_files(repo_root: Path) -> None:
             normalized = _migrate_v2_config(_legacy_default_config_v2(), legacy_intent)
         else:
             normalized = validate_config(default_config())
+
+    if normalized.get("gate_order") == LEGACY_GATE_ORDER:
+        normalized = {**normalized, "gate_order": list(DEFAULT_GATE_ORDER)}
 
     atomic_write_json(config_path, normalized)
 

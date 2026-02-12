@@ -145,6 +145,21 @@ def test_stats_table_and_detail_are_stable(tmp_path: Path) -> None:
     assert "diagnostics_total: 0" in detail
 
 
+def test_stats_table_colorizes_decision_rows_when_enabled(tmp_path: Path) -> None:
+    """`stats(..., color=True)` should color pass/fail rows based on decision column."""
+    store = GovernorStore(tmp_path)
+    store.ensure_layout()
+
+    run_pass = "20260101T000000Z_aaaaaaa"
+    run_fail = "20260101T010000Z_bbbbbbb"
+    _write_summary(store, run_pass, errors=0, warnings=0)
+    _write_summary(store, run_fail, errors=1, warnings=0)
+
+    table = stats(tmp_path, None, color=True)
+    assert "\x1b[32m" in table
+    assert "\x1b[31m" in table
+
+
 def test_stats_detail_includes_diagnostic_locations_and_messages(tmp_path: Path) -> None:
     """`stats <run_id>` should render diagnostic code, severity, location, and message."""
     store = GovernorStore(tmp_path)

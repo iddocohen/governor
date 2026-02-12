@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from governor.v2.module import (
     DiagnosticDefinition,
     GateDefinition,
     ModuleDefinition,
+    ModuleValidationError,
     default_python_diagnostics_profiles,
     load_module,
 )
@@ -198,3 +200,107 @@ def test_default_profile_now_fails_on_error_severity() -> None:
         fatal_categories=[],
         fatal_codes=[],
     )
+
+
+def test_python_profile_monotonicity_validation_rejects_invalid_thresholds(
+    tmp_path: Path,
+) -> None:
+    """Module load should reject non-monotonic minimal/default/strict profile values."""
+    module_path = tmp_path / "bad-module.yaml"
+    module_path.write_text(
+        """
+schema_version: 1
+module_name: python
+gates: []
+diagnostics: []
+diagnostics_profiles:
+  minimal:
+    fatal_severity: none
+    complexity:
+      warn: 10
+  default:
+    fatal_severity: error
+    complexity:
+      warn: 9
+  strict:
+    fatal_severity: error
+    complexity:
+      warn: 11
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ModuleValidationError, match="Non-monotonic profile values"):
+        load_module(module_path)
+
+
+def test_pyright_and_coverage_gates_execute_from_profile_settings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pyright and coverage gates should run deterministically using active profile settings."""
+    module = ModuleDefinition(
+        schema_version=1,
+        module_name="python",
+        gates={
+            "pyright": GateDefinition(
+                gate_id="pyright",
+                kind="shell",
+                command=["pyright", "--outputjson", "{pyright_targets}"],
+                runner=None,
+                structured_output={"format": "json", "source": "stdout"},
+                pass_when={"expression": "summary.errorCount == `0`", "missing": "error"},
+            ),
+            "coverage": GateDefinition(
+                gate_id="coverage",
+                kind="python",
+                command=[],
+                runner="coverage",
+                structured_output={"format": "json", "source": "inline"},
+                pass_when={"expression": "passed == `true`", "missing": "error"},
+            ),
+        },
+        diagnostics=[],
+        diagnostics_profiles=default_python_diagnostics_profiles(),
+    )
+
+    class FakeProcess:
+        returncode = 0
+        stdout = json.dumps({"summary": {"errorCount": 0, "warningCount": 0}})
+        stderr = ""
+
+    def fake_run(*_args, **_kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr("governor.v2.run.subprocess.run", fake_run)
+    (tmp_path / "lib").mkdir(exist_ok=True)
+    (tmp_path / "coverage.json").write_text(
+        json.dumps({"totals": {"percent_covered": 86.0}}),
+        encoding="utf-8",
+    )
+
+    results, metadata, _raw = _run_gates(
+        module=module,
+        gate_order=["pyright", "coverage"],
+        repo_root=tmp_path,
+        targets=["lib"],
+        python_targets=["lib/example.py"],
+        run_dir=tmp_path,
+        policy={
+            "max_files_changed": 10,
+            "max_lines_added": 10,
+            "max_lines_deleted": 10,
+            "path_allowed": [],
+            "path_forbidden": [],
+        },
+        diff=SimpleNamespace(changed_files=[], total_added=0, total_removed=0),
+        profile_settings={
+            "pyright": {"mode": "strict", "include": ["lib"]},
+            "coverage": {"mode": "min", "threshold": 80},
+        },
+    )
+
+    assert [item.gate_id for item in results] == ["pyright", "coverage"]
+    assert all(item.status == "pass" for item in results)
+    assert metadata["pyright"]["cmd"][-1] == "lib"
+    assert float(metadata["coverage"]["structured"]["percent"]) == 86.0
