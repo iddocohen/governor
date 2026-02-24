@@ -304,3 +304,69 @@ def test_pyright_and_coverage_gates_execute_from_profile_settings(
     assert all(item.status == "pass" for item in results)
     assert metadata["pyright"]["cmd"][-1] == "lib"
     assert float(metadata["coverage"]["structured"]["percent"]) == 86.0
+
+
+def test_coverage_no_decrease_mode_uses_baseline_coverage(
+    tmp_path: Path,
+) -> None:
+    """Coverage gate should enforce no_decrease against explicit baseline coverage percent."""
+    module = ModuleDefinition(
+        schema_version=1,
+        module_name="python",
+        gates={
+            "coverage": GateDefinition(
+                gate_id="coverage",
+                kind="python",
+                command=[],
+                runner="coverage",
+                structured_output={"format": "json", "source": "inline"},
+                pass_when={"expression": "passed == `true`", "missing": "error"},
+            )
+        },
+        diagnostics=[],
+        diagnostics_profiles=default_python_diagnostics_profiles(),
+    )
+    (tmp_path / "coverage.json").write_text(
+        json.dumps({"totals": {"percent_covered": 70.0}}),
+        encoding="utf-8",
+    )
+
+    failed_results, _failed_meta, _failed_raw = _run_gates(
+        module=module,
+        gate_order=["coverage"],
+        repo_root=tmp_path,
+        targets=["lib"],
+        python_targets=[],
+        run_dir=tmp_path,
+        policy={
+            "max_files_changed": 10,
+            "max_lines_added": 10,
+            "max_lines_deleted": 10,
+            "path_allowed": [],
+            "path_forbidden": [],
+        },
+        diff=SimpleNamespace(changed_files=[], total_added=0, total_removed=0),
+        profile_settings={"coverage": {"mode": "no_decrease", "allow_drop": 2.0}},
+        baseline_coverage_percent=75.0,
+    )
+    assert failed_results[0].status == "fail"
+
+    passed_results, _passed_meta, _passed_raw = _run_gates(
+        module=module,
+        gate_order=["coverage"],
+        repo_root=tmp_path,
+        targets=["lib"],
+        python_targets=[],
+        run_dir=tmp_path,
+        policy={
+            "max_files_changed": 10,
+            "max_lines_added": 10,
+            "max_lines_deleted": 10,
+            "path_allowed": [],
+            "path_forbidden": [],
+        },
+        diff=SimpleNamespace(changed_files=[], total_added=0, total_removed=0),
+        profile_settings={"coverage": {"mode": "no_decrease", "allow_drop": 2.0}},
+        baseline_coverage_percent=71.0,
+    )
+    assert passed_results[0].status == "pass"

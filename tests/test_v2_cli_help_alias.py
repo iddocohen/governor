@@ -60,9 +60,10 @@ def test_stats_detail_suffix_parses_as_explicit_detail(
 
 
 def test_run_help_includes_profile_flag(capsys: pytest.CaptureFixture[str]) -> None:
-    """`governor run help` should document --profile override."""
+    """`governor run help` should document profile and baseline overrides."""
     code = main(["run", "help"])
     captured = capsys.readouterr()
 
     assert code == 0
     assert "--profile" in captured.out
+    assert "--baseline" in captured.out

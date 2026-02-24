@@ -64,3 +64,5 @@ def test_run_writes_run_dir_summary_and_index(tmp_path: Path) -> None:
     index_entry = json.loads(lines[0])
     assert index_entry["run_id"] == run_id
     assert index_entry["schema_version"] == 2
+    assert summary["baseline_run_id"] is None
+    assert index_entry["baseline_run_id"] is None

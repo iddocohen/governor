@@ -6,6 +6,10 @@ A module is YAML that defines:
 - `diagnostics_profiles`: module-specific settings for `minimal/default/strict`
 
 Default module path: `modules/python.yaml`.
+Canonical schema path: `modules/python.schema.yaml`.
+
+`governor init` and `governor run` ensure the schema file exists and refresh it to the latest
+canonical content.
 
 ## Module Schema
 

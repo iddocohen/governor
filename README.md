@@ -11,14 +11,39 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
 
+Use `uv` instead of manual venv/pip:
+
+```bash
+uv sync --extra python-module
+```
+
 ```bash
 governor init
 governor run .
 governor run . --profile strict
+governor run . --profile strict --baseline good
 governor stats
 governor checkpoint good
 latest=$(NO_COLOR=1 governor stats | awk 'NR>3 {print $1}' | tail -n 1)
 governor compare good "$latest"
+```
+
+Run Governor from a different repository with `uv` (without installing into that repo):
+
+```bash
+cd /path/to/target-repo
+uv init --python 3.11
+uv add --dev "governor[python-module] @ git+https://github.com/<ORG>/<REPO>.git@<TAG_OR_SHA>"
+uv run governor init
+uv run governor run . --profile strict
+```
+
+One-off run without writing dependencies to the target repo:
+
+```bash
+uvx --from "git+https://github.com/<ORG>/<REPO>.git@<TAG_OR_SHA>" \
+  --with ruff==0.1.7 --with pytest==7.4.4 --with pytest-cov==4.1.0 --with pyright==1.1.352 \
+  governor run . --profile strict
 ```
 
 Example output (shortened):

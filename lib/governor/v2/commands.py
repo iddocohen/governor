@@ -17,6 +17,7 @@ from governor.v2.config import (
 )
 from governor.v2.fs import atomic_write_json
 from governor.v2.module import ensure_default_module, load_module
+from governor.v2.module_schema import ensure_module_yaml_schema, schema_path_for_module
 from governor.v2.run import run
 from governor.v2.store import GovernorStore
 from governor.v2.terminal import TerminalStyle
@@ -31,6 +32,7 @@ def init(repo_root: Path) -> str:
     config = load_config(repo_root / DEFAULT_CONFIG_PATH)
     module_path = repo_root / config["module_path"]
     ensure_default_module(module_path)
+    ensure_module_yaml_schema(schema_path_for_module(module_path))
     return "Initialized Governor v2 store in .governor/"
 
 
@@ -39,14 +41,17 @@ def run_command(
     targets: list[str],
     *,
     profile: str | None = None,
+    baseline: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Execute one v2 run."""
     store = GovernorStore(repo_root)
     store.ensure_layout()
     ensure_default_files(repo_root)
     config = load_config(repo_root / DEFAULT_CONFIG_PATH)
-    ensure_default_module(repo_root / str(config["module_path"]))
-    module = load_module(repo_root / str(config["module_path"]))
+    module_path = repo_root / str(config["module_path"])
+    ensure_default_module(module_path)
+    ensure_module_yaml_schema(schema_path_for_module(module_path))
+    module = load_module(module_path)
     if profile is not None:
         available = sorted(module.diagnostics_profiles.keys())
         if profile not in available:
@@ -55,12 +60,14 @@ def run_command(
                 f"Unknown diagnostics profile '{profile}'. Available profiles: {options}"
             )
         config = {**config, "diagnostics_profile": profile}
+    baseline_run_id = store.resolve_run_ref(baseline) if baseline else None
     return run(
         repo_root=repo_root,
         store=store,
         config=config,
         module=module,
         targets=targets,
+        baseline_run_id=baseline_run_id,
     )
 
 
@@ -208,6 +215,7 @@ def _format_run_detail(
     lines = [
         style.bold("Run Details"),
         f"run_id: {summary['run_id']}",
+        f"baseline_run_id: {summary.get('baseline_run_id', '-') or '-'}",
         f"timestamp: {summary.get('timestamp_utc', '-')}",
         f"module: {summary.get('module_name', '-')}",
         f"decision: {decision_text}",

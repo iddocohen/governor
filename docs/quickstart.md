@@ -8,6 +8,12 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
 
+Using `uv` in this repository:
+
+```bash
+uv sync --extra python-module
+```
+
 ## Initialize Governor v2
 
 ```bash
@@ -31,6 +37,13 @@ Run with an explicit diagnostics profile for one invocation:
 
 ```bash
 governor run . --profile strict
+```
+
+Run against a baseline checkpoint:
+
+```bash
+governor checkpoint good
+governor run . --profile strict --baseline good
 ```
 
 Expected shape of output:
@@ -86,4 +99,22 @@ jobs:
       - run: .venv/bin/governor init
       - run: .venv/bin/governor run .
       - run: .venv/bin/governor stats
+```
+
+## Use Governor From Another Repository With uv
+
+```bash
+cd /path/to/target-repo
+uv init --python 3.11
+uv add --dev "governor[python-module] @ git+https://github.com/<ORG>/<REPO>.git@<TAG_OR_SHA>"
+uv run governor init
+uv run governor run . --profile strict
+```
+
+One-off alternative (ephemeral env, no dependency changes in target repo):
+
+```bash
+uvx --from "git+https://github.com/<ORG>/<REPO>.git@<TAG_OR_SHA>" \
+  --with ruff==0.1.7 --with pytest==7.4.4 --with pytest-cov==4.1.0 --with pyright==1.1.352 \
+  governor run . --profile strict
 ```

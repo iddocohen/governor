@@ -50,6 +50,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--profile",
         help="Override diagnostics profile for this run (for example: minimal/default/strict)",
     )
+    run_parser.add_argument(
+        "--baseline",
+        help="Baseline run id or checkpoint label for baseline-aware checks",
+    )
     run_parser.set_defaults(command="run")
 
     checkpoint_parser = subparsers.add_parser("checkpoint", help="Create/update a checkpoint label")
@@ -124,6 +128,7 @@ def _run_governor_run(args: argparse.Namespace, repo_root: Path) -> int:
         repo_root,
         args.targets,
         profile=args.profile,
+        baseline=args.baseline,
     )
     _emit(f"run_id: {summary['run_id']}")
     _emit(diagnostics_line)

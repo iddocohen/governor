@@ -24,7 +24,7 @@ governor export config help
 governor help stats
 ```
 
-## `governor run <glob...|paths...> [--profile <name>]`
+## `governor run <glob...|paths...> [--profile <name>] [--baseline <ref>]`
 
 Run module gates and diagnostics on selected targets.
 
@@ -33,6 +33,7 @@ governor run .
 governor run lib/governor
 governor run "tests/**/*.py"
 governor run . --profile strict
+governor run . --profile strict --baseline good
 ```
 
 Output:
@@ -43,6 +44,8 @@ Output:
 Notes:
 - `--profile` overrides `.governor/config.json.diagnostics_profile` for this run only.
 - The override is not persisted to config.
+- `--baseline` resolves a run id or checkpoint label and enables baseline-aware checks:
+  coverage `no_decrease` and diagnostics `new_only` are compared against the baseline run.
 
 Exit codes:
 - `0`: decision is `pass`

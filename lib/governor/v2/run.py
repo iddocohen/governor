@@ -10,11 +10,12 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from governor.diagnostics.model import Diagnostic, DiagnosticsSummary
 from governor.diff import DiffSummary, _parse_changed_lines, _parse_numstat
 from governor.scope import path_allowed
 from governor.v2.config import merged_policy
@@ -40,6 +41,55 @@ class GateRunResult:
     exit_code: int
     duration_ms: int
     message: str
+
+
+def _diagnostic_key_from_json(item: dict[str, Any]) -> tuple[Any, ...]:
+    location_raw = item.get("location")
+    location = location_raw if isinstance(location_raw, dict) else {}
+    return (
+        str(item.get("code") or ""),
+        str(location.get("path") or ""),
+        int(location.get("line") or 0),
+        int(location.get("column") or 0),
+        str(item.get("message") or ""),
+    )
+
+
+def _limit_diagnostics_by_category(diagnostics: list[Diagnostic], limit: int) -> list[Diagnostic]:
+    if limit <= 0:
+        return diagnostics
+    counts: dict[str, int] = {}
+    limited: list[Diagnostic] = []
+    for diag in diagnostics:
+        category = diag.category or "uncategorized"
+        count = counts.get(category, 0)
+        if count < limit:
+            limited.append(diag)
+        counts[category] = count + 1
+    return limited
+
+
+def _apply_baseline_new_only(
+    diagnostics: DiagnosticsBundle,
+    baseline_items: list[dict[str, Any]],
+    top_n_per_category: int,
+) -> DiagnosticsBundle:
+    baseline_keys = {
+        _diagnostic_key_from_json(item) for item in baseline_items if isinstance(item, dict)
+    }
+    filtered = [item for item in diagnostics.diagnostics if item.key() not in baseline_keys]
+    summary = DiagnosticsSummary(
+        errors=sum(1 for item in filtered if item.severity == "error"),
+        warnings=sum(1 for item in filtered if item.severity == "warn"),
+        infos=sum(1 for item in filtered if item.severity == "info"),
+    )
+    display = _limit_diagnostics_by_category(filtered, top_n_per_category)
+    return replace(
+        diagnostics,
+        diagnostics=filtered,
+        display_diagnostics=display,
+        summary=summary,
+    )
 
 
 def _is_glob(value: str) -> bool:
@@ -435,6 +485,7 @@ def _run_coverage_gate(
     *,
     run_dir: Path,
     profile_settings: dict[str, Any],
+    baseline_coverage_percent: float | None,
 ) -> tuple[int, str, str, dict[str, Any]]:
     coverage_file = run_dir / "coverage.json"
     if not coverage_file.exists():
@@ -477,11 +528,15 @@ def _run_coverage_gate(
         passed = percent >= threshold
         reason = f"coverage {percent:.2f}% >= {threshold:.2f}%"
     elif mode == "no_decrease":
-        passed = (percent + allow_drop) >= baseline_percent
-        reason = (
-            f"coverage {percent:.2f}% + {allow_drop:.2f}% >= "
-            f"{baseline_percent:.2f}% baseline"
-        )
+        if baseline_coverage_percent is None:
+            passed = False
+            reason = "baseline coverage missing for no_decrease mode"
+        else:
+            passed = (percent + allow_drop) >= baseline_coverage_percent
+            reason = (
+                f"coverage {percent:.2f}% + {allow_drop:.2f}% >= "
+                f"{baseline_coverage_percent:.2f}% baseline"
+            )
     else:
         passed = False
         reason = f"unsupported coverage mode '{mode}'"
@@ -490,7 +545,11 @@ def _run_coverage_gate(
         "mode": mode,
         "threshold": threshold,
         "allow_drop": allow_drop,
-        "baseline_percent": baseline_percent,
+        "baseline_percent": (
+            baseline_coverage_percent
+            if baseline_coverage_percent is not None
+            else baseline_percent
+        ),
         "percent": percent,
         "passed": passed,
         "reason": reason,
@@ -525,6 +584,7 @@ def _run_gate(
     policy: dict[str, Any],
     diff: DiffSummary,
     profile_settings: dict[str, Any],
+    baseline_coverage_percent: float | None,
 ) -> tuple[GateRunResult, dict[str, Any] | None, str, str, list[str]]:
     start = time.perf_counter()
 
@@ -535,6 +595,7 @@ def _run_gate(
         exit_code, stdout, stderr, structured = _run_coverage_gate(
             run_dir=run_dir,
             profile_settings=profile_settings,
+            baseline_coverage_percent=baseline_coverage_percent,
         )
         cmd = ["runner:coverage"]
     elif gate.kind == "shell":
@@ -588,6 +649,7 @@ def _run_gates(
     policy: dict[str, Any],
     diff: DiffSummary,
     profile_settings: dict[str, Any] | None = None,
+    baseline_coverage_percent: float | None = None,
 ) -> tuple[list[GateRunResult], dict[str, dict[str, Any]], dict[str, str]]:
     results: list[GateRunResult] = []
     metadata: dict[str, dict[str, Any]] = {}
@@ -609,6 +671,7 @@ def _run_gates(
             policy=policy,
             diff=diff,
             profile_settings=profile,
+            baseline_coverage_percent=baseline_coverage_percent,
         )
         results.append(result)
         metadata[gate_id] = {
@@ -653,6 +716,7 @@ def _summary_payload(
     diagnostics: DiagnosticsBundle,
     diff: DiffSummary,
     decision: str,
+    baseline_run_id: str | None,
 ) -> dict[str, Any]:
     pass_count = sum(1 for item in gate_results if item.status == "pass")
     fail_count = sum(1 for item in gate_results if item.status == "fail")
@@ -660,6 +724,7 @@ def _summary_payload(
     payload = {
         "schema_version": 2,
         "run_id": run_id,
+        "baseline_run_id": baseline_run_id,
         "timestamp_utc": datetime.now(UTC).isoformat(),
         "module_name": policy["module_name"],
         "diagnostics_profile": policy["diagnostics_profile"],
@@ -714,6 +779,7 @@ def _index_entry(summary: dict[str, Any]) -> dict[str, Any]:
     entry = {
         "schema_version": summary["schema_version"],
         "run_id": summary["run_id"],
+        "baseline_run_id": summary.get("baseline_run_id"),
         "timestamp_utc": summary["timestamp_utc"],
         "module_name": summary["module_name"],
         "diagnostics_profile": summary["diagnostics_profile"],
@@ -737,6 +803,7 @@ def run(
     config: dict[str, Any],
     module: ModuleDefinition,
     targets: list[str],
+    baseline_run_id: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Execute one Governor v2 run and persist artifacts."""
     policy = merged_policy(config)
@@ -753,6 +820,20 @@ def run(
     temp_dir, final_dir = store.create_run_dir(run_id)
 
     try:
+        baseline_summary: dict[str, Any] = {}
+        baseline_evidence: dict[str, Any] = {}
+        baseline_diagnostics_items: list[dict[str, Any]] = []
+        baseline_coverage_percent: float | None = None
+        if baseline_run_id:
+            baseline_summary = store.load_summary(baseline_run_id)
+            baseline_evidence = store.load_evidence(baseline_run_id)
+            baseline_diagnostics_items = store.load_diagnostics(baseline_run_id)
+            coverage = baseline_summary.get("coverage")
+            if isinstance(coverage, dict):
+                baseline_coverage_percent = _to_float(coverage.get("percent"), default=-1.0)
+                if baseline_coverage_percent is not None and baseline_coverage_percent < 0:
+                    baseline_coverage_percent = None
+
         gate_results, gate_metadata, raw_outputs = _run_gates(
             module=module,
             gate_order=policy["gate_order"],
@@ -763,10 +844,12 @@ def run(
             policy=policy,
             diff=diff,
             profile_settings=profile_settings,
+            baseline_coverage_percent=baseline_coverage_percent,
         )
 
         head_sha = _git_sha(repo_root, "HEAD") or ""
-        base_sha = _git_sha(repo_root, "HEAD") or ""
+        baseline_head_sha = str(baseline_evidence.get("head_sha") or "")
+        base_sha = baseline_head_sha or head_sha
 
         diagnostics = collect_diagnostics(
             module=module,
@@ -779,6 +862,12 @@ def run(
             diagnostics_profile=policy["diagnostics_profile"],
             top_n_per_category=int(policy["top_n_per_category"]),
         )
+        if baseline_run_id and bool(profile_settings.get("new_only", True)):
+            diagnostics = _apply_baseline_new_only(
+                diagnostics,
+                baseline_diagnostics_items,
+                top_n_per_category=int(policy["top_n_per_category"]),
+            )
 
         gate_failure = any(item.status == "fail" for item in gate_results)
         diag_failure = diagnostics_fatal(
@@ -799,11 +888,13 @@ def run(
             diagnostics=diagnostics,
             diff=diff,
             decision=decision,
+            baseline_run_id=baseline_run_id,
         )
 
         evidence = {
             "schema_version": 2,
             "run_id": run_id,
+            "baseline_run_id": baseline_run_id,
             "base_sha": base_sha,
             "head_sha": head_sha,
             "targets": selected,
